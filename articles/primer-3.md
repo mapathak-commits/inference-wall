@@ -21,7 +21,7 @@ cat, depending on what the prompt asked for. Nothing in the process paints the p
 stroke; the image emerges everywhere at once, blurry and uncertain at first and sharper with each
 round.
 
-![An animation of one image being generated: thirty frames of colored static that slowly give way to an oil painting of a white lighthouse on a dark cliff at sunset, with waves crashing below]({{ '/assets/figures/primer3-denoising.gif' | relative_url }})
+![An animation of one image being generated: thirty frames of colored static that slowly give way to an oil painting of a white lighthouse on a dark cliff at sunset, with waves crashing below](../assets/figures/primer3-denoising.gif)
 
 *Thirty denoising steps of SDXL, one frame per step, ending in the finished picture.*
 
@@ -54,7 +54,7 @@ in low light. The photograph is still clearly a photograph. Add a little more, a
 and after enough rounds the original is gone and only static is left. Destroying an image this way
 takes no skill and no model; it is just repeatedly adding randomness.
 
-![Six copies of the lighthouse painting side by side, from clean on the left through 10, 30, 55, and 80 percent noise to pure gray static on the right; the lighthouse and cliff stay recognizable until most of the way along]({{ '/assets/figures/primer3-forward.jpg' | relative_url }})
+![Six copies of the lighthouse painting side by side, from clean on the left through 10, 30, 55, and 80 percent noise to pure gray static on the right; the lighthouse and cliff stay recognizable until most of the way along](../assets/figures/primer3-forward.jpg)
 
 The insight behind diffusion is that each of those small steps is easy to undo, if you know what
 images tend to look like. Shown a slightly grainy photograph of a face, a well-trained network can
@@ -87,7 +87,7 @@ exactly and can measure how far off the network's guess was. Many methods ask th
 predict the clean image instead, or a blend of the two, but these are different ways of asking
 the same question: what part of this image is noise?
 
-![One training example as a pipeline: a real image and a patch of random noise go into an ADD box, producing a noisy image; the noisy image goes into a DENOISING NETWORK box, which is also told the noise level, and out comes its guess of the noise; a COMPARE box checks that guess against the noise really added, and an amber arrow back to the network says adjust the weights to shrink the error]({{ '/assets/figures/primer3-d1-training.png' | relative_url }})
+![One training example as a pipeline: a real image and a patch of random noise go into an ADD box, producing a noisy image; the noisy image goes into a DENOISING NETWORK box, which is also told the noise level, and out comes its guess of the noise; a COMPARE box checks that guess against the noise really added, and an amber arrow back to the network says adjust the weights to shrink the error](../assets/figures/primer3-d1-training.png)
 
 Repeated over hundreds of millions of images and every noise level, this teaches the network what
 real images look like at every stage of corruption. At low noise levels it learns fine detail,
@@ -119,7 +119,7 @@ light and dark regions. Once a layout begins to appear, the next guesses become 
 the image commits to a subject, a pose, and a lighting arrangement. The last steps only sharpen
 texture and fine detail.
 
-![Two rows of seven images for steps 1, 3, 6, 12, 20, 25, and 30 of a 30-step run. Top row, the canvas: colored static that only begins to show a cliff and lighthouse around step 20 and is clean at step 30. Bottom row, the model's guess of the finished image: a dark blob with an orange glow at step 1, a gray blurred cliff at step 3, a recognizable lighthouse on a cliff by step 6, and a nearly finished painting from step 12 on]({{ '/assets/figures/primer3-generation.jpg' | relative_url }})
+![Two rows of seven images for steps 1, 3, 6, 12, 20, 25, and 30 of a 30-step run. Top row, the canvas: colored static that only begins to show a cliff and lighthouse around step 20 and is clean at step 30. Bottom row, the model's guess of the finished image: a dark blob with an orange glow at step 1, a gray blurred cliff at step 3, a recognizable lighthouse on a cliff by step 6, and a nearly finished painting from step 12 on](../assets/figures/primer3-generation.jpg)
 
 The figure shows both sides of one run. The top row is the canvas itself, the noisy grid the
 model is working on, and the bottom row is the model's guess, at that moment, of what the finished
@@ -139,7 +139,7 @@ grids of noise and you get two different images; run it from the same grid with 
 and you get the same image again. That starting grid is generated from a number called the
 **seed**, which is why image tools let you fix the seed to reproduce or tweak a result.
 
-![Four lighthouse paintings from the same prompt with seeds 7, 11, 23, and 42: each has a lighthouse on a rocky cliff at sunset with crashing waves, but the lighthouse sits on the left in one, the right in two others, and the center in another, with different rock shapes, skies, and wave patterns]({{ '/assets/figures/primer3-seeds.jpg' | relative_url }})
+![Four lighthouse paintings from the same prompt with seeds 7, 11, 23, and 42: each has a lighthouse on a rocky cliff at sunset with crashing waves, but the lighthouse sits on the left in one, the right in two others, and the center in another, with different rock shapes, skies, and wave patterns](../assets/figures/primer3-seeds.jpg)
 
 ## The network inside
 
@@ -202,7 +202,7 @@ with the empty prompt. The difference between the two predictions points in the 
 the prompt specifically adds, and the model moves further along that direction than the prompted
 prediction alone would. The **guidance scale** setting in image tools controls how much further.
 
-![Four versions of the lighthouse painting from the same seed at guidance 1, 3, 7, and 15: at 1 the lighthouse is a faint ghost in the haze; at 3 and 7 it is clear and well lit; at 15 the colors are harsher, the sky is streaked, and a red-roofed building the prompt never mentioned has appeared beside the lighthouse]({{ '/assets/figures/primer3-guidance.jpg' | relative_url }})
+![Four versions of the lighthouse painting from the same seed at guidance 1, 3, 7, and 15: at 1 the lighthouse is a faint ghost in the haze; at 3 and 7 it is clear and well lit; at 15 the colors are harsher, the sky is streaked, and a red-roofed building the prompt never mentioned has appeared beside the lighthouse](../assets/figures/primer3-guidance.jpg)
 
 A moderate amount of guidance produces images that follow the prompt closely and look sharper and
 more striking. Too much makes images oversaturated, overly contrasted, and less varied, because the
@@ -229,7 +229,7 @@ static it starts from is latent-sized, every denoising step runs on the latent, 
 very end does the decoder expand the final latent into pixels. The images look just as detailed,
 because the decoder restores the fine texture, while each denoising step handles far fewer numbers.
 
-![Text to image with latent diffusion: the prompt "a lighthouse at sunset" goes through a TEXT ENCODER once and becomes a row of blue prompt vectors, which feed into a DENOISER box; a small grid of random latent noise enters the denoiser, an amber loop beneath it says repeat for every step on the same small latent, and the finished small latent goes through a DECODER that turns it into the full-size lighthouse painting]({{ '/assets/figures/primer3-d2-latent.png' | relative_url }})
+![Text to image with latent diffusion: the prompt "a lighthouse at sunset" goes through a TEXT ENCODER once and becomes a row of blue prompt vectors, which feed into a DENOISER box; a small grid of random latent noise enters the denoiser, an amber loop beneath it says repeat for every step on the same small latent, and the finished small latent goes through a DECODER that turns it into the full-size lighthouse painting](../assets/figures/primer3-d2-latent.png)
 
 Most widely used image models today, including the transformer-based ones, are latent diffusion
 models in this sense. The canvas row in the generation figure above is exactly this latent, run
@@ -250,7 +250,7 @@ more deliberate steps and reach a good image in far fewer. The family of step pr
 **samplers**, and image tools usually let you choose among them. Even with a good sampler, too few
 steps leaves the job unfinished, as the same prompt and seed run for different step counts show.
 
-![The lighthouse painting from the same seed with 2, 5, 10, and 30 steps: at 2 steps the image is a mosaic of meaningless texture; at 5 a soft, fog-bound cliff with a small dark lighthouse; at 10 a clear painting close to the final one; at 30 the finished painting with full detail]({{ '/assets/figures/primer3-steps.jpg' | relative_url }})
+![The lighthouse painting from the same seed with 2, 5, 10, and 30 steps: at 2 steps the image is a mosaic of meaningless texture; at 5 a soft, fog-bound cliff with a small dark lighthouse; at 10 a clear painting close to the final one; at 30 the finished painting with full detail](../assets/figures/primer3-steps.jpg)
 
 A second line changes what the network learns. [Flow matching](https://arxiv.org/abs/2210.02747)
 and the closely related [rectified flow](https://arxiv.org/abs/2209.03003) train the model to move
@@ -305,7 +305,7 @@ The model then keeps some of those predictions, usually the ones it is most conf
 them into their positions, and leaves the rest blank for the next step. With each step, more of the
 response is filled in, until no blanks remain.
 
-![Eight snapshots of a 48-position response being filled over 24 steps. Step 1: all blank except two end-of-response markers at the very end. Step 4: the opening words "The lighthouse stands tall against" and a final period. Step 8: "the sky, its" and, near the end, "across the sea." Later steps fill the middle, "hues of the setting. As the sun dips below the horizon", and by step 24 every position holds a word]({{ '/assets/figures/primer3-text-unmask.png' | relative_url }})
+![Eight snapshots of a 48-position response being filled over 24 steps. Step 1: all blank except two end-of-response markers at the very end. Step 4: the opening words "The lighthouse stands tall against" and a final period. Step 8: "the sky, its" and, near the end, "across the sea." Later steps fill the middle, "hues of the setting. As the sun dips below the horizon", and by step 24 every position holds a word](../assets/figures/primer3-text-unmask.png)
 
 The order in which a response appears is unusual. In this run, asked to describe a lighthouse at
 sunset in two sentences, the model's very first decision was where the response would end: it
@@ -330,7 +330,7 @@ block at a time, left to right, using diffusion inside each block. This keeps th
 parallel filling within a block while letting the response grow to whatever length it needs,
 instead of fixing the length in advance.
 
-![The same request filled in three blocks of 16 positions over 24 steps: the first block fills completely, with "The lighthouse stands tall against the setting sky, its white tower reflecting the vibrant", before the second block begins; then the second, "of the fading. As the sun dips below the horizon, the lighthouse's"; and finally the third, ending "guiding ships safely through the dark waters."]({{ '/assets/figures/primer3-text-blocks.png' | relative_url }})
+![The same request filled in three blocks of 16 positions over 24 steps: the first block fills completely, with "The lighthouse stands tall against the setting sky, its white tower reflecting the vibrant", before the second block begins; then the second, "of the fading. As the sun dips below the horizon, the lighthouse's"; and finally the third, ending "guiding ships safely through the dark waters."](../assets/figures/primer3-text-blocks.png)
 
 The approach has moved from research to working models.
 [LLaDA](https://arxiv.org/abs/2502.09992), an open model from researchers at Renmin University and
@@ -391,7 +391,7 @@ most of its time waiting for memory rather than computing, which is why the seri
 everything in bytes moved per token, and why serving many users at once helps so much: one read of
 the weights can serve a whole batch of requests.
 
-![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once]({{ '/assets/figures/primer3-d3-gpu.png' | relative_url }})
+![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once](../assets/figures/primer3-d3-gpu.png)
 
 A diffusion step is the opposite case. Each step reads the model's weights once and applies them to
 the whole output at once, every patch of an image or every position of a text sequence. That is a
