@@ -1,7 +1,7 @@
 ---
 title: "How diffusion models make images"
 permalink: /articles/primer-3/
-image: /assets/figures/primer3-generation.jpg
+image: /assets/diagrams/primer3-c1-restorer.jpg
 ---
 
 *A reference companion for "The Inference Wall". How a diffusion model turns random static into
@@ -93,7 +93,9 @@ only learns to make an image slightly cleaner, which is much easier.
 
 ## Generating: from static to a picture
 
-<!-- C1 cartoon (the restorer's row of easels) goes here once generated: /assets/diagrams/primer3-c1-restorer.jpg -->
+![A row of six easels holding the same canvas at successive moments: on the left it is covered in gray static, the next easels show only a dark cliff mass and a warm glow through the speckle, then a soft lighthouse silhouette, and on the right a crisp painting of a white lighthouse on a rocky cliff at sunset; restorers with swabs move along the row cleaning a little at each easel, with a small pile of used swabs on the floor](../assets/diagrams/primer3-c1-restorer.jpg)
+
+*Generation as restoration: the same canvas is cleaned a little at every step, the large shapes appear first, and the fine detail comes last.*
 
 Generation runs the process in reverse, in a loop. Draw a grid of pure random noise and run the
 model on it with the noise level set to the maximum; it returns its estimate of the noise. Subtract
