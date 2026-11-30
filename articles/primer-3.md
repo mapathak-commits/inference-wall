@@ -276,7 +276,9 @@ process, and attention across the whole clip grows faster still.
 
 ## Why diffusion keeps a GPU busy
 
-<!-- C2 cartoon (one ledger per note, or one ledger for a whole wall) goes here once generated: /assets/diagrams/primer3-c2-workshop.jpg -->
+![Two workshops side by side, each with shelves of ledgers and a conveyor belt feeding a worker. On the left the worker has finished with one ledger after writing a single small note and sits idle, chin in hand, while the next ledger is still far down the belt. On the right the worker holds one open ledger and paints energetically across a large wall of canvas panels where a picture of a lighthouse at sunset is forming on every panel at once, while several ledgers pile up at the end of the belt](../assets/diagrams/primer3-c2-workshop.jpg)
+
+*Writing one token, each ledger of weights feeds a single small note and the worker waits on the belt. In a diffusion step, each ledger is applied across the whole picture, and the belt waits on the worker.*
 
 Every model in this series does two kinds of work on the GPU: it reads its weights from memory, and
 it does arithmetic with them. A modern data-center GPU performs a few hundred operations in the time
