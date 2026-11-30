@@ -10,6 +10,7 @@ the number, and read the trace that explains why. New parts publish weekly.*
 |---|---|---|
 | **Primer** | [How an LLM actually serves a request]({{ '/articles/primer/' | relative_url }}) | the machine the series breaks: weights, KV cache, prefill, decode, batching |
 | **Primer 2** | [What actually happens inside an LLM]({{ '/articles/primer-2/' | relative_url }}) | opens the forward-pass black box: token to vector, what a block does, query/key/value, the KV cache, next-token prediction |
+| **Primer 3** | [How diffusion models make images]({{ '/articles/primer-3/' | relative_url }}) | how a model turns static into a picture step by step, what a Diffusion Transformer does inside, and why every diffusion step is compute-bound even for one image, unlike a language model writing one token |
 | **Part 1** | [Hit the wall]({{ '/articles/part-1/' | relative_url }}) | an 8.6 GB model on a 23 GB GPU tops out at 7 req/s — and the wall isn't memory |
 | **Part 2** | [The prefill freeze]({{ '/articles/part-2/' | relative_url }}) | one fat prompt stalls everyone's stream; one scheduler flag cuts the stutter 2.4x |
 | **Part 3** | [The batching cliff]({{ '/articles/part-3/' | relative_url }}) | turning batching off drops the server 22x; the win flattens at batch ~64 |

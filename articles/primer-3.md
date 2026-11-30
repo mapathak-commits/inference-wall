@@ -38,8 +38,9 @@ a painting of a lighthouse, because that is what the prompt asked for.
 *Thirty denoising steps, one frame per step, ending in the finished picture.*
 
 This primer covers how that works for images: how a model is trained to remove noise, how
-generation turns static into a picture, how a prompt steers it, why most models work on a
-compressed version of the image, and how the number of steps has come down. It then looks at how
+generation turns static into a picture, why most models work on a compressed version of the image,
+what the denoising model looks like inside, how a prompt steers it, and how the number of steps has
+come down. It then looks at how
 diffusion uses a GPU, which differs sharply from a language model writing one token at a time, and
 ends with short notes on video and text. The papers linked along the way, gathered in a list at the
 end, have the probability theory this primer skips. Every example of a model at work here was
@@ -125,6 +126,25 @@ why image tools let you fix the seed to reproduce a result.
 
 ![Four lighthouse paintings from the same prompt with seeds 7, 11, 23, and 42: each has a lighthouse on a rocky cliff at sunset with crashing waves, but the lighthouse sits on the left in one, the right in two others, and the center in another, with different rock shapes, skies, and wave patterns](../assets/figures/primer3-seeds.jpg)
 
+## Working in a compressed space: latent diffusion
+
+Running a large model over every pixel of a high-resolution image, dozens of times, is expensive,
+and most of that work goes into detail the eye barely registers.
+[Latent diffusion](https://arxiv.org/abs/2112.10752), the basis of Stable Diffusion, fixes this with
+a separate, smaller model called an **autoencoder**. Its encoder compresses an image into a much
+smaller grid of numbers, the **latent**, that keeps the content and structure, and its decoder turns
+a latent back into a full image. In the version of Stable Diffusion used here, the latent is one eighth the
+width and height of the image, with four values per position instead of three colors, so a 1024 by
+1024 image becomes a 128 by 128 latent holding 48 times fewer numbers. Stable Diffusion 3 keeps the
+same 128 by 128 size with sixteen values per position.
+
+The diffusion model does all its work on the latent: it starts from latent-sized static, every step
+runs on the latent, and only at the end does the decoder expand the result into pixels, restoring
+the fine texture. The canvas row in the generation figure is this latent, decoded at each step so it
+can be seen, and most image models today, transformer-based ones included, work this way.
+
+![Text to image with latent diffusion: the prompt "a lighthouse at sunset" goes through a TEXT ENCODER once and becomes a row of blue prompt vectors, which feed into a DENOISER box; a small grid of random latent noise enters the denoiser, an amber loop beneath it says repeat for every step on the same small latent, and the finished small latent goes through a DECODER that turns it into the full-size lighthouse painting](../assets/figures/primer3-d2-latent.png)
+
 ## Inside the denoising model
 
 The denoising model takes the noisy latent and the current noise level and returns its estimate of
@@ -158,8 +178,9 @@ own, refining local detail. Unlike a language model, there is no causal mask. No
 left to right, so every patch attends to every other patch, before and after it, in every layer.
 
 A final linear layer turns each token back into its patch, and the patches are reassembled into a
-tensor the shape of the latent. Flow-matching models such as Stable Diffusion 3 and FLUX predict the
-direction from noise toward the image instead of the noise itself, but the output has the same
+tensor the shape of the latent. Models trained with flow matching, covered under fewer steps below,
+such as Stable Diffusion 3 and FLUX, predict the direction from noise toward the image instead of
+the noise itself, but the output has the same
 shape and the sampler uses it the same way.
 
 ### Telling every block the noise level
@@ -225,25 +246,6 @@ lighthouse a faint ghost in the haze; 3 and 7 paint it clearly; and at 15 the co
 a red-roofed building the prompt never asked for appears. Guidance also doubles the work of every
 step, which is one reason later methods build the effect into the model directly.
 
-## Working in a compressed space: latent diffusion
-
-Running a large model over every pixel of a high-resolution image, dozens of times, is expensive,
-and most of that work goes into detail the eye barely registers.
-[Latent diffusion](https://arxiv.org/abs/2112.10752), the basis of Stable Diffusion, fixes this with
-a separate, smaller model called an **autoencoder**. Its encoder compresses an image into a much
-smaller grid of numbers, the **latent**, that keeps the content and structure, and its decoder turns
-a latent back into a full image. In the version of Stable Diffusion used here, the latent is one eighth the
-width and height of the image, with four values per position instead of three colors, so a 1024 by
-1024 image becomes a 128 by 128 latent holding 48 times fewer numbers. Stable Diffusion 3 keeps the
-same 128 by 128 size with sixteen values per position.
-
-The diffusion model does all its work on the latent: it starts from latent-sized static, every step
-runs on the latent, and only at the end does the decoder expand the result into pixels, restoring
-the fine texture. The canvas row in the generation figure is this latent, decoded at each step so it
-can be seen, and most image models today, transformer-based ones included, work this way.
-
-![Text to image with latent diffusion: the prompt "a lighthouse at sunset" goes through a TEXT ENCODER once and becomes a row of blue prompt vectors, which feed into a DENOISER box; a small grid of random latent noise enters the denoiser, an amber loop beneath it says repeat for every step on the same small latent, and the finished small latent goes through a DECODER that turns it into the full-size lighthouse painting](../assets/figures/primer3-d2-latent.png)
-
 ## Fewer steps
 
 Every step runs the whole model, so the number of steps sets the cost of an image, and much of the
@@ -296,9 +298,9 @@ A language model writing one token at a time sits far below that line. It multip
 matrix by a single vector, the new token, so each two-byte weight is read from memory to take part
 in one multiply and one add, about one operation per byte. The arithmetic units are idle almost all
 of the time, which is why the rest of the series measures everything in bytes moved per token, and
-why batching many users into one step is nearly free. Prefill, the step in which
-[the first primer]({{ '/articles/primer/' | relative_url }}) reads a whole prompt, multiplies the
-same weights by a matrix with one row per prompt token. A 2,000-token prompt does roughly 2,000
+why batching many users into one step is nearly free. Prefill, which
+[the first primer]({{ '/articles/primer/' | relative_url }}) describes as reading the whole prompt at
+once, multiplies the same weights by a matrix with one row per prompt token. A 2,000-token prompt does roughly 2,000
 operations per byte, well past the balance point, so prefill is compute-bound.
 
 A diffusion step is in the same position as prefill, and often further past the line, because a
