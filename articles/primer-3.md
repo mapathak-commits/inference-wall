@@ -1,13 +1,12 @@
 ---
-title: "How diffusion models make images and text"
+title: "How diffusion models make images"
 permalink: /articles/primer-3/
 image: /assets/figures/primer3-generation.jpg
 ---
 
 *A reference companion for "The Inference Wall". How a diffusion model turns random static into
-a picture, how the same idea was adapted to write text, and why the two approaches use a GPU so
-differently from the language models in the rest of the series. No benchmarks, no equations, no
-notation. Draft.*
+a picture, how the same idea extends to video, and why it keeps a GPU busy in a way the language
+models in the rest of the series do not. No benchmarks, no equations, no notation. Draft.*
 
 *Manas Pathak · draft, November 2026*
 
@@ -37,20 +36,18 @@ a painting of a lighthouse, because that is what the prompt asked for.
 
 *Thirty denoising steps, one frame per step, ending in the finished picture.*
 
-This primer walks through how that works in three stages. The first is the core idea for images:
-how a model learns to remove noise, and how it turns static into a picture one step at a time. The
-second is what makes it practical: how a written prompt steers the picture, why most models work
-on a compressed version of the image, and how the number of steps has come down. The third is how
-the same idea was adapted to text, where a model fills in a blank response many words at a time,
-and what that gains and costs. A last section explains why diffusion uses a GPU very differently
-from a language model writing one token at a time.
+This primer walks through how that works for images, in three stages. The first is the core
+idea: how a model learns to remove noise, and how it turns static into a picture one step at a
+time. The second is what makes it practical: how a written prompt steers the picture, why most
+models work on a compressed version of the image, how the number of steps has come down, and how
+the same recipe makes video. The third is how all of this uses a GPU, which turns out to be very
+different from a language model writing one token at a time. A short section near the end looks
+at how the idea has been adapted to text, which a future post will cover in depth.
 
-A note on scope. This is a picture of how these models work, meant to be solid enough to reason
-with, and it skips the probability theory that makes the method rigorous. Where a sentence says
-"roughly", the real method is more involved, and the papers linked along the way, gathered in a
-list at the end, have the exact version. Every example of a model at work in this primer was
-generated for it on one GPU, the images with [Stable Diffusion](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)
-and the text with [LLaDA](https://github.com/ML-GSAI/LLaDA), an open text diffusion model.
+The explanations skip the probability theory that makes the method rigorous, and the papers
+linked along the way, gathered in a list at the end, have the exact version. Every example of a
+model at work here was generated for this primer on one GPU, the images with
+[Stable Diffusion](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0).
 
 ## The core idea: ruining an image is easy, so learn to undo it
 
@@ -68,20 +65,17 @@ destruction in one move, because pure static carries no information about which 
 from. But it can reverse one small step, and a long chain of small reversals, starting from pure
 static, ends at a clean image that never existed before.
 
-The name comes from physics. A drop of ink in water spreads out until it is evenly mixed, a
-process called diffusion, and the noising process resembles that gradual spreading of structure
-into uniform randomness. The generative model learns to run the spreading backward. The modern
-form of the method was laid out in [a 2020 paper by Ho, et al.](https://arxiv.org/abs/2006.11239),
-building on [earlier work by Sohl-Dickstein, et al.](https://arxiv.org/abs/1503.03585), and a
-closely related view of the same idea, based on [score matching](https://arxiv.org/abs/2011.13456),
-was developed around the same time. Within a year,
-[diffusion models were producing better images than the previous best methods](https://arxiv.org/abs/2105.05233),
-and they have led image generation since.
+The name comes from physics, where diffusion is the way a drop of ink spreads through water
+until it is evenly mixed; the noising process spreads an image's structure into uniform randomness
+in the same gradual way, and the model learns to run it backward. The modern form of the method
+was laid out in [a 2020 paper by Ho, et al.](https://arxiv.org/abs/2006.11239), building on
+[earlier work by Sohl-Dickstein, et al.](https://arxiv.org/abs/1503.03585), and within a year
+[diffusion models were producing better images than the previous best methods](https://arxiv.org/abs/2105.05233).
 
 ## Training: teaching a model to remove noise
 
-Training a diffusion model needs a large collection of images and nothing else for the basic
-version. Each training example is made the same way. Take a real image, pick a noise level at
+Training a diffusion model needs a large collection of images, and every training example is
+made the same way. Take a real image, pick a noise level at
 random, anywhere from barely grainy to almost pure static, and add that much noise. Then show the
 noisy image to the model, tell it which noise level was used, and ask it to predict the noise
 that was added. Because the training code added that noise itself, it knows the right answer
@@ -97,12 +91,10 @@ such as the texture of skin, the edges of letters, and the way light falls on me
 levels, where almost everything is hidden, it learns the large structures, such as where a horizon
 usually sits, how a face is laid out, and that the sky is usually at the top.
 
-Two things about this training method explain much of diffusion's success. First, every example is
-a simple prediction with a known right answer, so training is stable and predictable, without the
-delicate balancing between two competing networks that the earlier image generators called
-[GANs](https://arxiv.org/abs/1406.2661) needed. Second, the model never has to produce a whole
-image from nothing in one go. It only ever learns to make an image slightly cleaner, which is a
-much easier job.
+This recipe is a large part of diffusion's success. Every example is a simple prediction with a
+known right answer, so training is stable, without the delicate balancing between two competing
+networks that the earlier image generators called [GANs](https://arxiv.org/abs/1406.2661) needed,
+and the model never has to produce a whole image from nothing, only to make one slightly cleaner.
 
 ## Generating: from static to a picture
 
@@ -116,9 +108,8 @@ and each step runs the entire model once over the entire image.
 
 The first steps are where the composition gets decided. With so much noise, the model's best
 guess about the clean image is a blurry average of everything that could plausibly be there, and
-removing a small amount of noise in that direction nudges the static toward a rough layout of
-light and dark regions. Once a layout begins to appear, the next guesses become more specific, and
-the image commits to a subject, a pose, and a lighting arrangement. The last steps only sharpen
+removing a little noise in that direction nudges the static toward a rough layout of light and
+dark. Once a layout appears, the guesses become more specific, and the last steps only sharpen
 texture and fine detail.
 
 ![Two rows of seven images for steps 1, 3, 6, 12, 20, 25, and 30 of a 30-step run. Top row, the canvas: colored static that only begins to show a cliff and lighthouse around step 20 and is clean at step 30. Bottom row, the model's guess of the finished image: a dark blob with an orange glow at step 1, a gray blurred cliff at step 3, a recognizable lighthouse on a cliff by step 6, and a nearly finished painting from step 12 on](../assets/figures/primer3-generation.jpg)
@@ -130,11 +121,10 @@ sunset will be. By the sixth of thirty steps a lighthouse stands on a cliff, and
 twelfth step on the guess barely changes except in its detail, even though the canvas still looks
 like static until about step 20. The picture is decided early and only revealed late.
 
-The process takes many small steps because the model's guess is unreliable when the noise is
-heavy. If the model jumped straight from static to its first guess of the clean image, it would
-get that blurry average of all possible pictures, the dark blob in the first column. Taking a
-small step and then guessing again lets it make one decision at a time, each based on a picture
-that is a little clearer than the last.
+This is why generation takes many small steps. Jumping straight from static to the first guess
+would give that blurry average of all possible pictures, the dark blob in the first column, while
+a small step followed by a fresh guess lets the model make one decision at a time, each based on a
+picture a little clearer than the last.
 
 The starting static determines which picture comes out. Run the same prompt from two different
 grids of noise and you get two different images; run it from the same grid with the same settings
@@ -234,10 +224,7 @@ because the decoder restores the fine texture, while each denoising step handles
 
 Most widely used image models today, including the transformer-based ones, are latent diffusion
 models in this sense. The canvas row in the generation figure above is exactly this latent, run
-through the decoder at each step so that it can be seen. Video models such as OpenAI's
-[Sora](https://openai.com/index/video-generation-models-as-world-simulators/) extend the same recipe
-by adding time as another dimension of the latent, so the model denoises a short stack of frames
-at once and keeps them consistent with one another.
+through the decoder at each step so that it can be seen.
 
 ## Fewer steps
 
@@ -266,165 +253,135 @@ directly to the final image, so that it can generate in a handful of steps or ev
 models usually trade some variety or fine detail for the speed, and they are what make real-time,
 type-and-watch image generation possible.
 
-## Text is different: you cannot blur a word
+## Video: the same idea with time added
 
-Images are made of continuous values. A pixel can be slightly brighter or slightly redder, so adding
-a little noise to an image produces a slightly worse version of the same image, and the gradual path
-from picture to static exists naturally.
+A video is a stack of images, and the best-known video generators, including OpenAI's
+[Sora](https://openai.com/index/video-generation-models-as-world-simulators/), Google's
+[Veo](https://deepmind.google/models/veo/), and open models such as Alibaba's
+[Wan](https://github.com/Wan-Video/Wan2.1), are built on the same recipe. The latent gains a
+dimension for time. The autoencoder compresses a clip across neighboring frames as well as within
+each frame, since consecutive frames are nearly identical, and the model starts from static that
+fills every frame of a short clip and denoises the whole clip at once. Sora's report describes
+cutting this latent into patches that span a small region of the picture and a few frames, so that
+a transformer's attention can let a patch in one frame look at patches in every other frame.
 
-Text is made of discrete tokens, the words and word pieces described in
-[the second primer]({{ '/articles/primer-2/' | relative_url }}). There is no such thing as a word
-that is ten percent noisier than "lighthouse". Early attempts such as
-[Diffusion-LM](https://arxiv.org/abs/2205.14217) added noise to the vectors that represent words and
-then rounded the result back to the nearest word, which worked for short, controlled text but did
-not scale well. The approach that succeeded replaced the idea of noise altogether.
+Denoising every frame together is what keeps a video consistent. A face that settles in the early
+steps settles in every frame at the same moment, so it does not drift or flicker as the clip
+plays, and motion is decided the way composition is for a single image, roughly in the first steps
+and in detail by the last. Prompts, guidance, and the methods for using fewer steps all carry over
+unchanged.
 
-In **masked diffusion**, the noise is hiding. A clean sentence is corrupted by replacing some of its
-tokens with a special blank token, called the mask. A lightly corrupted sentence has a few blanks; a
-heavily corrupted one has mostly blanks; and the fully corrupted state, the equivalent of pure
-static, is a sequence that is entirely blank. Training works exactly as for images: take a real
-passage, blank out a randomly chosen fraction of its tokens, and ask the model to predict what
-belongs in each blank. The discrete-diffusion framework was set out in
-[D3PM](https://arxiv.org/abs/2107.03006), and later work such as
-[SEDD](https://arxiv.org/abs/2310.16834), [MDLM](https://arxiv.org/abs/2406.07524), and
-[MD4](https://arxiv.org/abs/2406.04329) showed that the simple masking version works best and
-brought its quality close to that of autoregressive models of the same size.
+The cost is why generated clips are short. Every extra second adds frames to the latent, every
+step has to process all of them, and attention compares patches across the whole clip, so its
+work grows much faster than the clip's length. A few seconds of video means a latent many times
+larger than one image's, which is why a clip often takes minutes where an image takes seconds, and why
+the next section matters even more for video than for images.
 
-This will sound familiar to anyone who knows [BERT](https://arxiv.org/abs/1810.04805), the
-influential model trained to fill in blanked-out words. The difference is that BERT always blanked a
-small, fixed fraction of a passage and was used to understand text, while a masked diffusion model is
-trained at every level of blanking, up to a passage that is entirely blank, so that it can generate a
-passage from nothing.
+## Why diffusion keeps a GPU busy
 
-## How a text diffusion model writes
+Every model in this series does two kinds of work on the GPU: it reads its weights from memory,
+and it does arithmetic with them. Which of the two sets the pace depends on how much arithmetic
+each weight is used for once it has been read. A language model writing its answer one token at a
+time reads every weight to produce a single token, so each weight takes part in only a tiny amount
+of arithmetic before the next one is needed. The arithmetic units finish almost immediately and
+then wait for memory, which is why the rest of the series measures everything in bytes moved per
+token. When the same model reads a prompt, which [the first primer]({{ '/articles/primer/' | relative_url }})
+calls prefill, each weight is applied to every token of the prompt at once, and the balance flips:
+the GPU has more arithmetic than its units can finish in the time it takes to read the next
+weight, and arithmetic sets the pace.
 
-<!-- C2 cartoon (the typesetters who fill many slots at once) goes here once generated: /assets/diagrams/primer3-c2-typesetters.jpg -->
-
-Generation starts from a sequence of blanks of some chosen length, along with the prompt. At each
-step the model looks at the whole sequence and predicts a token for every blank position at once.
-The model then keeps some of those predictions, usually the ones it is most confident about, writes
-them into their positions, and leaves the rest blank for the next step. With each step, more of the
-response is filled in, until no blanks remain.
-
-![Eight snapshots of a 48-position response being filled over 24 steps. Step 1: all blank except two end-of-response markers at the very end. Step 4: the opening words "The lighthouse stands tall against" and a final period. Step 8: "the sky, its" and, near the end, "across the sea." Later steps fill the middle, "hues of the setting. As the sun dips below the horizon", and by step 24 every position holds a word](../assets/figures/primer3-text-unmask.png)
-
-The order in which a response appears is unusual. In this run, asked to describe a lighthouse at
-sunset in two sentences, the model's very first decision was where the response would end: it
-placed the end-of-response markers in the last two positions. Next it wrote the opening words, "The
-lighthouse stands tall against", along with the final period, then the closing phrase "across the
-sea" before most of the middle existed. The middle of each sentence came last, filled in once the
-words on both sides were in place. Filling two positions per step, the model wrote the
-48-position answer in 24 runs of the model.
-
-The run also shows the main weakness of filling several positions at once. The finished first
-sentence ends "reflecting the warm hues of the setting.", with the word "sun" missing. In step 11
-the model committed "setting" and the period right after it together, each chosen without seeing
-the other, and once both were in place nothing could go between them. The section after next
-comes back to this.
-
-Two design choices make this work. First, attention in a text diffusion model is **bidirectional**.
-The language models in the second primer use masked, or causal, attention, where each token may only
-look at tokens before it, because they write left to right and the future does not exist yet. A
-diffusion model writes all positions together, so every position may look at every other, the way
-patches in an image model do. Second, many models split a long response into blocks and fill one
-block at a time, left to right, using diffusion inside each block. This keeps the flexibility of
-parallel filling within a block while letting the response grow to whatever length it needs,
-instead of fixing the length in advance.
-
-![The same request filled in three blocks of 16 positions over 24 steps: the first block fills completely, with "The lighthouse stands tall against the setting sky, its white tower reflecting the vibrant", before the second block begins; then the second, "of the fading. As the sun dips below the horizon, the lighthouse's"; and finally the third, ending "guiding ships safely through the dark waters."](../assets/figures/primer3-text-blocks.png)
-
-The approach has moved from research to working models.
-[LLaDA](https://arxiv.org/abs/2502.09992), an open model from Renmin University and Ant Group, showed that a masked diffusion model trained at the scale of a mainstream language model
-could hold its own against autoregressive models of similar size on many tasks; it wrote the
-examples here. Inception Labs' [Mercury](https://arxiv.org/abs/2506.17298) models are commercial
-diffusion language models aimed at fast code generation, and Google DeepMind has shown an
-experimental [Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/) model.
-
-## What diffusion gives text, and what it costs
-
-The main attraction is speed for a single response. An autoregressive model must run once for every
-token it writes, so a long answer means a long chain of runs, each waiting for the one before. A
-diffusion model can fill many tokens per run, so the same answer can need far fewer runs.
-
-The approach also suits tasks where the right answer depends on what comes later. Filling in the
-middle of a document, editing a passage in place, or writing code that must match a signature at the
-bottom of the file are natural for a model that sees the whole sequence at every step, and awkward
-for one that only ever looks backward. In principle, a model that settles the overall shape of a
-response first can plan better than one that commits to the first word before it knows the last.
-
-The costs come from the same parallelism. When the model fills several blanks in the same step, it
-chooses each word on its own, without seeing what it is choosing for the neighboring blanks. Asked
-for a city, one position might lean toward "New" and the next toward "Francisco", each a reasonable
-choice alone, and together they produce a city that does not exist. The more positions are filled
-per step, the more often this happens. The same 48-position lighthouse request, run with fewer and
-fewer steps, shows how quickly it sets in:
-
-| Steps for 48 positions | Positions filled per step | What LLaDA wrote |
-|---|---|---|
-| 48 | 1 | The lighthouse stands tall against the twilight sky, its stark white tower reflecting the golden hues of the setting sun. Its beam, a single line of light, guides ships safely back to shore as the sun dips low on the horizon. |
-| 12 | 4 | The lighthouse lighthouse tall and the, its white tower silhouetted against the golden hues of the sky. Its soft, flickering light illuminated the sea, casting a warm glow across the the waves as the sun dipped below the horizon. |
-| 4 | 12 | The lighthouse stands, the the silhouette against the the sky, the the the the colors of the the the sky.. The light glow of the the light of the the sea, illuminating the the the edge of the the horizon. |
-| 2 | 24 | The lighthouse stands, the the the the the the the the,, the the the the the the the the.. The,,,,,,,,,,,,, the, the the the the the. |
-
-With few steps, many neighboring blanks are filled at once, and each one independently picks the
-safest guess for its position, often "the" or a comma, so the words repeat and the sentence falls
-apart. Filling fewer positions per step avoids these clashes but gives back some of the speed, so
-every text diffusion model balances the two, and much current research aims to fill more positions
-per step without the damage.
-
-The second cost is one the rest of the series knows well. An autoregressive model computes the keys
-and values for each token once and keeps them in the **KV cache**, so that producing the next token
-only requires work for that one new token. In a diffusion model with bidirectional attention, every
-position can change what every other position sees, so the cached keys and values from one step are
-not exactly right for the next, and the model may need to recompute the whole sequence each step.
-Filling blocks left to right helps, because finished blocks stop changing and can be cached, and
-there is active research on caching approximately within a block. Finally, while the gap has narrowed
-quickly, the best text diffusion models have so far generally trailed the best autoregressive models
-in overall quality, and it remains an open question how far the approach will scale.
-
-## Two ways to keep a GPU busy
-
-The earlier posts in this series rest on one observation about language models writing one token at
-a time: producing a token means reading every weight in the model from memory, but the arithmetic
-done with each weight is tiny, because there is only one new token to apply it to. The GPU spends
-most of its time waiting for memory rather than computing, which is why the series measures
-everything in bytes moved per token, and why serving many users at once helps so much: one read of
-the weights can serve a whole batch of requests.
+Every step of a diffusion model looks like a prefill, because each weight read from memory is
+applied to every position of the latent at once. For Stable Diffusion at 1024 by 1024 pixels,
+the latent has more than sixteen thousand positions at its full-resolution layers; transformer-based
+models cut the same latent into roughly four thousand patches. Each step is therefore like
+prefilling a prompt thousands of tokens long, and a 30-step image does that 30 times in a row. Even
+for one user asking for one image, the GPU's arithmetic units are the busy part and memory has
+time to spare. Picture a cook who has to fetch every ingredient from a distant pantry. Cooking one
+bite per trip, as a language model writing one token does, the cook spends nearly all the time
+walking; cooking a whole banquet with each trip, as a diffusion step does, the cook spends it at
+the stove, and the only way to finish sooner is a faster stove or fewer dishes.
 
 ![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once](../assets/figures/primer3-d3-gpu.png)
 
-A diffusion step is the opposite case. Each step reads the model's weights once and applies them to
-the whole output at once, every patch of an image or every position of a text sequence. That is a
-great deal of arithmetic for every byte read from memory, so a diffusion model keeps the GPU's
-arithmetic units busy even when it serves a single user. Its cost is set mostly by how many steps it
-runs and how large the output is, and batching many requests together helps less, because a single
-request already fills the GPU with work.
+That one fact changes what makes diffusion cheap or expensive:
 
-This is the real reason text diffusion can be fast. It turns a long chain of memory-bound runs, each
-producing one token, into a short chain of arithmetic-heavy runs, each producing many. On hardware
-that has more arithmetic to spare than memory bandwidth, which describes most modern GPUs, that is a
-favorable trade. It is also why reducing the number of steps matters so much for image models, since
-each step is a full pass of heavy computation, and why serving diffusion is planned around compute
-capacity and step counts rather than around memory bandwidth and the KV cache.
+- **Batching helps much less.** A language model server can add requests to a step almost for free,
+  because the weights are read once anyway and the arithmetic units were idle,
+  as [Part 3]({{ '/articles/part-3/' | relative_url }}) measured. A diffusion step has no idle
+  arithmetic to fill, so four images at once take close to four times as long as one, and the
+  cost per image barely falls.
+- **Guidance costs a second pass.** Running the model with and without the prompt doubles the
+  arithmetic in every step. The two passes are usually run together as a batch of two, but for the
+  reason above that batch takes nearly twice as long, which is why some recent models are trained
+  to build guidance in and need only one pass.
+- **Resolution costs more than it looks.** Doubling the width and height quadruples the number of
+  positions, so most layers do four times the work, and attention, which compares every position
+  with every other, does about sixteen times as much. Models are trained at a native size and
+  usually generate there, with a separate upscaling step for larger pictures.
+- **Steps are the biggest multiplier.** The total cost is the number of steps times the cost of one
+  step, so the samplers, straighter paths, and distilled models described above attack the cost
+  directly: an image made in four steps does a small fraction of the work of one made in thirty.
+- **Smaller numbers help only if the arithmetic gets faster.**
+  [Part 6]({{ '/articles/part-6/' | relative_url }}) compressed a language model's weights so that
+  each token moved fewer bytes. For diffusion, bytes are not the limit, so compressing the weights
+  saves memory but little time; what speeds it up is doing the arithmetic itself in a smaller
+  format, such as 8-bit, on GPUs with units built for it.
+- **Memory holds steady.** A diffusion model has no cache that grows as a conversation does. Memory
+  holds the weights, the text encoders, and the working values of one step, which grow with the
+  resolution, and the decoder needs a burst of memory at the very end when it expands the latent
+  to full size.
 
-## What you can now see
+Video is the extreme case. Its latent multiplies the positions of an image by the number of
+frames, so each step does the arithmetic of a prefill tens of thousands of tokens long, with
+attention growing fastest of all.
+
+## A brief look at text
+
+Text is harder to diffuse than images because it is made of discrete tokens: a pixel can be a
+little brighter, but no word is ten percent noisier than "lighthouse". The approach that works,
+called **masked diffusion**, replaces adding noise with hiding. Training blanks out a random
+fraction of a real passage and asks the model to fill in the blanks, and the fully corrupted state,
+the equivalent of pure static, is a passage that is entirely blank. To generate, the model starts
+from a blank response of a chosen length, predicts a word for every blank at once, keeps the
+predictions it is most confident about, and repeats until no blanks remain. Because it works on
+every position together, each position may look at every other, unlike a language model that only
+ever looks back at the words before it.
+
+![Eight snapshots of a 48-position response being filled over 24 steps. Step 1: all blank except two end-of-response markers at the very end. Step 4: the opening words "The lighthouse stands tall against" and a final period. Step 8: "the sky, its" and, near the end, "across the sea." Later steps fill the middle, "hues of the setting. As the sun dips below the horizon", and by step 24 every position holds a word](../assets/figures/primer3-text-unmask.png)
+
+In this run of [LLaDA](https://github.com/ML-GSAI/LLaDA), an open text diffusion model, asked to
+describe a lighthouse at sunset, the model first decided where the response would end, then wrote
+the opening words and the closing phrase, and filled the middle last, two positions per step. The
+appeal is speed and flexibility: filling many words per run of the model needs fewer runs than
+writing one word at a time, and editing or filling in the middle of a passage comes naturally. The
+catch is that words filled in the same step are chosen without seeing each other. Asked to fill
+twenty-four positions per step instead of two, the same request collapsed into "The lighthouse
+stands, the the the the". Commercial models such as Inception Labs'
+[Mercury](https://arxiv.org/abs/2506.17298) and Google DeepMind's experimental
+[Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/) show the approach working at
+scale, and a future post in this series will look at text diffusion and what it means for serving
+in detail.
+
+## Key takeaways
 
 1. **A diffusion model learns to undo a little damage, and generation repeats that many times.**
-   Training corrupts real examples by a random amount and asks the model to predict the
-   corruption, and generation starts from pure noise and removes it a step at a time.
-2. **Images form coarse to fine.** Early steps decide the composition, late steps add the detail,
-   and the starting noise, set by the seed, decides which of the many possible images appears.
+   Training corrupts real images by a random amount and asks the model to predict the corruption;
+   generation starts from pure noise and removes it a step at a time.
+2. **Images form coarse to fine.** Early steps decide the composition and late steps add the
+   detail, and the starting noise, set by the seed, decides which of the many possible images
+   appears.
 3. **The prompt steers every step.** A text encoder turns the prompt into vectors, attention lets
    each part of the image draw on the relevant words, and guidance pushes the result further toward
-   the prompt at the cost of running the model twice per step.
-4. **Most image models work in a compressed latent space and need far fewer steps than they once
+   the prompt by running the model twice per step.
+4. **Most image models work on a small compressed latent and need far fewer steps than they once
    did**, thanks to better samplers, straighter paths, and distilled fast models.
-5. **For text, noise becomes masking.** A text diffusion model starts from a blank response and
-   fills in many positions per step, using attention that looks both ways, which brings speed and
-   natural editing at the cost of clashes between words chosen together and a harder fit with the
-   KV cache.
-6. **Diffusion is compute-heavy where token-by-token generation is memory-heavy**, which is the
-   underlying reason for its speed on a single request and for its very different serving costs.
+5. **Video is the same recipe with time added.** Denoising every frame together keeps a clip
+   consistent, and the cost grows quickly with the clip's length.
+6. **Every diffusion step is like a prefill.** Each weight read is applied to thousands of
+   positions, so the GPU is busy with arithmetic even for a single image; the cost is set by steps,
+   resolution, and guidance, and batching helps far less than it does for a language model.
+7. **Text diffusion replaces noise with blanks** and fills many words per step, faster but prone to
+   clashes between words chosen together; a future post picks it up.
 
 ---
 
@@ -454,20 +411,17 @@ capacity and step counts rather than around memory bandwidth and the KV cache.
 
 **Video**
 
-- Ho et al., 2022, [Video Diffusion Models](https://arxiv.org/abs/2204.03458), and OpenAI's [Sora technical report](https://openai.com/index/video-generation-models-as-world-simulators/).
+- Ho et al., 2022, [Video Diffusion Models](https://arxiv.org/abs/2204.03458); OpenAI's [Sora technical report](https://openai.com/index/video-generation-models-as-world-simulators/); Google DeepMind's [Veo](https://deepmind.google/models/veo/); Alibaba's open [Wan](https://github.com/Wan-Video/Wan2.1) models.
 
-**Text**
+**Text, for the future post**
 
-- Austin et al., 2021, [Structured Denoising Diffusion Models in Discrete State-Spaces](https://arxiv.org/abs/2107.03006) (D3PM).
-- Li et al., 2022, [Diffusion-LM Improves Controllable Text Generation](https://arxiv.org/abs/2205.14217): diffusion on word vectors.
-- Lou, Meng, and Ermon, 2024, [Discrete Diffusion Modeling by Estimating the Ratios of the Data Distribution](https://arxiv.org/abs/2310.16834) (SEDD).
-- Sahoo et al., 2024, [Simple and Effective Masked Diffusion Language Models](https://arxiv.org/abs/2406.07524) (MDLM), and Shi et al., 2024, [Simplified and Generalized Masked Diffusion for Discrete Data](https://arxiv.org/abs/2406.04329) (MD4).
-- Nie et al., 2025, [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992) (LLaDA), with [code](https://github.com/ML-GSAI/LLaDA) and [weights](https://huggingface.co/GSAI-ML/LLaDA-8B-Instruct): the model that wrote the text examples here.
-- Inception Labs, 2025, [Mercury: Ultra-Fast Language Models Based on Diffusion](https://arxiv.org/abs/2506.17298), and Google DeepMind's [Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/).
+- Sahoo et al., 2024, [Simple and Effective Masked Diffusion Language Models](https://arxiv.org/abs/2406.07524) (MDLM).
+- Nie et al., 2025, [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992) (LLaDA), with [code](https://github.com/ML-GSAI/LLaDA) and [weights](https://huggingface.co/GSAI-ML/LLaDA-8B-Instruct): the model that wrote the text example here.
+- Inception Labs, 2025, [Mercury](https://arxiv.org/abs/2506.17298), and Google DeepMind's [Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/).
 
 **Background from other fields**
 
-- Ronneberger et al., 2015, [U-Net](https://arxiv.org/abs/1505.04597); Radford et al., 2021, [CLIP](https://arxiv.org/abs/2103.00020); Raffel et al., 2020, [T5](https://arxiv.org/abs/1910.10683); Devlin et al., 2019, [BERT](https://arxiv.org/abs/1810.04805); Goodfellow et al., 2014, [Generative Adversarial Networks](https://arxiv.org/abs/1406.2661).
+- Ronneberger et al., 2015, [U-Net](https://arxiv.org/abs/1505.04597); Radford et al., 2021, [CLIP](https://arxiv.org/abs/2103.00020); Raffel et al., 2020, [T5](https://arxiv.org/abs/1910.10683); Goodfellow et al., 2014, [Generative Adversarial Networks](https://arxiv.org/abs/1406.2661).
 
 ---
 
@@ -482,15 +436,12 @@ capacity and step counts rather than around memory bandwidth and the KV cache.
 | **U-Net** | the design used by most early diffusion models, which shrinks the image to reason about its layout and expands it back, with shortcuts that preserve fine detail. |
 | **Diffusion Transformer** | a denoising model that cuts the image into patches and treats them like tokens in a transformer. |
 | **Text encoder** | a language model, such as CLIP's text half or T5, that turns the prompt into vectors the denoiser can attend to. |
-| **Cross-attention** | the attention step in which each part of the image looks up the relevant words of the prompt. |
 | **Classifier-free guidance** | running the model with and without the prompt and moving further in the direction the prompt adds; the guidance scale sets how far. |
 | **Latent diffusion** | doing the denoising in a compressed latent space produced by an autoencoder, and decoding to pixels only at the end. |
 | **Sampler** | the procedure for stepping from noise to image; better samplers reach a good image in fewer steps. |
-| **Flow matching** | a training method that teaches straight paths from noise to image, so they can be followed in fewer steps. |
 | **Distillation** | training a fast student model to reproduce a slow teacher's results in a few steps or one. |
-| **Masked diffusion** | diffusion for text, where corruption means replacing tokens with a blank mask token and generation fills the blanks in over several steps. |
-| **Bidirectional attention** | attention in which every position may look at every other, used by diffusion models because they work on all positions together. |
-| **Block-wise generation** | filling a long text response one block at a time, left to right, with diffusion inside each block. |
+| **Prefill-like step** | a step in which each weight read from memory is applied to many positions at once, so arithmetic rather than memory sets the pace; every diffusion step is one. |
+| **Masked diffusion** | diffusion for text, where corruption means blanking out tokens and generation fills the blanks in over several steps. |
 
 ---
 
@@ -498,8 +449,8 @@ capacity and step counts rather than around memory bandwidth and the KV cache.
 default sampler, prompt "a lighthouse on a rocky cliff at sunset, waves crashing below, oil
 painting", 30 steps, guidance 7, and seed 7 unless a figure says otherwise; the canvas row decodes
 the noisy latent at each step and the guess row decodes the sampler's prediction of the clean
-latent. The text comes from LLaDA-8B-Instruct with the reference low-confidence sampler, which
-commits the most confident predictions at each step. Both ran on one A10G. The scripts, the raw
+latent. The text example comes from LLaDA-8B-Instruct with its reference sampler. Both ran on one
+A10G. The scripts, the raw
 text traces, and the figure renderer are in
 [`experiments/primer-3-diffusion/`](https://github.com/mapathak-commits/inference-wall/tree/main/experiments/primer-3-diffusion).*
 
@@ -513,7 +464,7 @@ welcome: email me at <mapathak@gmail.com> or find me on
 
 ---
 
-**Read next:** for what happens inside the token-by-token language models this primer contrasts with,
+**Read next:** for the token-by-token language models this primer contrasts with,
 see [the second primer: what actually happens inside an LLM]({{ '/articles/primer-2/' | relative_url }}) · [All posts]({{ '/articles/' | relative_url }})
 
 ---
