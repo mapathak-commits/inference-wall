@@ -25,7 +25,8 @@ Diffusion models solve that problem in an unusual way. The language models in
 left to right, and never go back to change a word. A diffusion model instead starts with the whole
 output at once, as random noise, and improves all of it a little in each of many steps, so the
 result comes into focus gradually everywhere at the same time. The idea was developed for images,
-where it now dominates, and it has more recently been adapted to text.
+where it has been the leading approach for several years, and it has more recently been adapted to
+text.
 
 The animation below shows one such run. The model starts from static, a grid of random values with
 no picture in it at all, makes a guess about what image might be hidden underneath, removes a
@@ -36,13 +37,13 @@ a painting of a lighthouse, because that is what the prompt asked for.
 
 *Thirty denoising steps, one frame per step, ending in the finished picture.*
 
-This primer walks through how that works for images, in three stages. The first is the core
-idea: how a model learns to remove noise, and how it turns static into a picture one step at a
-time. The second is what makes it practical: how a written prompt steers the picture, why most
-models work on a compressed version of the image, how the number of steps has come down, and how
-the same recipe makes video. The third is how all of this uses a GPU, which turns out to be very
-different from a language model writing one token at a time. A short section near the end looks
-at how the idea has been adapted to text, which a future post will cover in depth.
+This primer covers how that works for images. It starts with the core idea, how a model is
+trained to remove noise and how generation turns static into a picture step by step, then covers
+what makes it practical: how a prompt steers the picture, why most models work on a compressed
+version of the image, how the number of steps has come down, and how the same recipe produces
+video. It then looks at how diffusion uses a GPU, which differs sharply from a language model
+writing one token at a time. A short section near the end covers the adaptation to text, which a
+future post will treat in depth.
 
 The explanations skip the probability theory that makes the method rigorous, and the papers
 linked along the way, gathered in a list at the end, have the exact version. Every example of a
@@ -65,9 +66,9 @@ destruction in one move, because pure static carries no information about which 
 from. But it can reverse one small step, and a long chain of small reversals, starting from pure
 static, ends at a clean image that never existed before.
 
-The name comes from physics, where diffusion is the way a drop of ink spreads through water
-until it is evenly mixed; the noising process spreads an image's structure into uniform randomness
-in the same gradual way, and the model learns to run it backward. The modern form of the method
+The name comes from physics, where diffusion describes structure spreading out into uniform
+randomness over time; the noising process does that to an image, and the model learns to run it
+backward. The modern form of the method
 was laid out in [a 2020 paper by Ho, et al.](https://arxiv.org/abs/2006.11239), building on
 [earlier work by Sohl-Dickstein, et al.](https://arxiv.org/abs/1503.03585), and within a year
 [diffusion models were producing better images than the previous best methods](https://arxiv.org/abs/2105.05233).
@@ -75,13 +76,13 @@ was laid out in [a 2020 paper by Ho, et al.](https://arxiv.org/abs/2006.11239), 
 ## Training: teaching a model to remove noise
 
 Training a diffusion model needs a large collection of images, and every training example is
-made the same way. Take a real image, pick a noise level at
-random, anywhere from barely grainy to almost pure static, and add that much noise. Then show the
-noisy image to the model, tell it which noise level was used, and ask it to predict the noise
-that was added. Because the training code added that noise itself, it knows the right answer
-exactly and can measure how far off the model's guess was. Many methods ask the model to
-predict the clean image instead, or a blend of the two, but these are different ways of asking
-the same question: what part of this image is noise?
+made the same way. Take a real image, pick a noise level at random, anywhere from barely grainy to
+almost pure static, and add that much random Gaussian noise. Give the noisy image and the noise
+level to the model and ask it to predict the noise that was added. The training code drew that
+noise itself, so the target is known exactly, and the loss is simply how far the predicted noise
+is from the real noise, measured pixel by pixel as a mean squared error. Some methods ask the
+model to predict the clean image instead, or a blend of the two, but these are different ways of
+asking the same question: which part of this image is noise?
 
 ![One training example as a pipeline: a real image and a patch of random noise go into an ADD box, producing a noisy image; the noisy image goes into a DENOISING MODEL box, which is also told the noise level, and out comes its guess of the noise; a COMPARE box checks that guess against the noise really added, and an amber arrow back to the model says adjust the weights to shrink the error](../assets/figures/primer3-d1-training.png)
 
@@ -100,11 +101,12 @@ and the model never has to produce a whole image from nothing, only to make one 
 
 <!-- C1 cartoon (the restorer's row of easels) goes here once generated: /assets/diagrams/primer3-c1-restorer.jpg -->
 
-Generation runs the process in reverse. Start with a grid of pure random noise the size of the
-image you want. Ask the model, told that the noise level is at its maximum, what noise it
-thinks is in the grid. Remove part of that estimated noise, which leaves a grid that is slightly
-less noisy. Tell the model the new, lower noise level and ask again. Each round is one **step**,
-and each step runs the entire model once over the entire image.
+Generation runs the process in reverse, in a loop. Draw a grid of pure random noise the size of
+the image you want, and run the model on it with the noise level set to the maximum; it returns its
+estimate of the noise in the grid. Subtract part of that estimate, which leaves a slightly less
+noisy grid, lower the noise level, and run the model again. Each pass through the loop is one
+**step**, and each step runs the entire model once over the entire image. The code that runs this
+loop and decides how much noise to remove at each step is called the **sampler**.
 
 The first steps are where the composition gets decided. With so much noise, the model's best
 guess about the clean image is a blurry average of everything that could plausibly be there, and
@@ -119,7 +121,7 @@ model is working on, and the bottom row is the model's guess, at that moment, of
 image will be. After the first step the guess is just a dark mass with an orange glow where the
 sunset will be. By the sixth of thirty steps a lighthouse stands on a cliff, and from about the
 twelfth step on the guess barely changes except in its detail, even though the canvas still looks
-like static until about step 20. The picture is decided early and only revealed late.
+like static until about step 20, so the picture is decided long before it becomes visible.
 
 This is why generation takes many small steps. Jumping straight from static to the first guess
 would give that blurry average of all possible pictures, the dark blob in the first column, while
@@ -128,16 +130,17 @@ picture a little clearer than the last.
 
 The starting static determines which picture comes out. Run the same prompt from two different
 grids of noise and you get two different images; run it from the same grid with the same settings
-and you get the same image again. That starting grid is generated from a number called the
-**seed**, which is why image tools let you fix the seed to reproduce or tweak a result.
+and you get the same image again. The starting grid comes from a random number generator, and its
+starting value is the **seed**, which is why image tools let you fix the seed to reproduce or tweak
+a result.
 
 ![Four lighthouse paintings from the same prompt with seeds 7, 11, 23, and 42: each has a lighthouse on a rocky cliff at sunset with crashing waves, but the lighthouse sits on the left in one, the right in two others, and the center in another, with different rock shapes, skies, and wave patterns](../assets/figures/primer3-seeds.jpg)
 
 ## Inside the denoising model
 
-The model that does the denoising takes in a noisy image and a noise level and puts out an
-image-sized prediction of the noise. For the first several years most diffusion models were built on a
-design called a [U-Net](https://arxiv.org/abs/1505.04597), originally built for medical image
+The denoising model takes a noisy image and a noise level and returns a noise estimate of exactly
+the same shape as the image. For the first several years most diffusion models used a
+[U-Net](https://arxiv.org/abs/1505.04597), an architecture first designed for medical image
 segmentation. It shrinks the image down in several stages, so that the middle of the model sees
 a small, coarse summary of the whole picture and can reason about its overall layout, and then
 expands it back up to full size. Shortcut connections carry fine detail from the shrinking side
@@ -168,9 +171,9 @@ include OpenAI's [GLIDE](https://arxiv.org/abs/2112.10741) and
 The caption first goes through a **text encoder**, a separate language model that turns the
 words into a sequence of vectors that capture their meaning. Early text-to-image models used the
 text half of [CLIP](https://arxiv.org/abs/2103.00020), a model trained to match images with their
-descriptions; the version of Stable Diffusion used here combines two CLIP text encoders; and later models add or substitute
-larger language encoders such as [T5](https://arxiv.org/abs/1910.10683), which handle long and
-detailed prompts better. The text encoder runs once per image, since the prompt does not change
+descriptions, and the version of Stable Diffusion used here combines two CLIP text encoders. Later
+models add or substitute larger language encoders such as [T5](https://arxiv.org/abs/1910.10683),
+which handle long and detailed prompts better. The text encoder runs once per image, since the prompt does not change
 between steps.
 
 Inside the denoising model, the image connects to the prompt through attention. In a U-Net
@@ -190,9 +193,9 @@ technique that fixed this, and that nearly every text-to-image model now uses, i
 During training, the caption is occasionally dropped and replaced with an empty prompt, so the same
 model learns both to denoise toward a particular description and to denoise toward any plausible
 image at all. At generation time, each step runs the model twice, once with the prompt and once
-with the empty prompt. The difference between the two predictions points in the direction that
-the prompt specifically adds, and the model moves further along that direction than the prompted
-prediction alone would. The **guidance scale** setting in image tools controls how much further.
+with the empty prompt. The difference between the two noise estimates points in the direction that
+the prompt specifically adds, and the sampler moves further along that direction than the prompted
+estimate alone would. The **guidance scale** setting in image tools controls how much further.
 
 ![Four versions of the lighthouse painting from the same seed at guidance 1, 3, 7, and 15: at 1 the lighthouse is a faint ghost in the haze; at 3 and 7 it is clear and well lit; at 15 the colors are harsher, the sky is streaked, and a red-roofed building the prompt never mentioned has appeared beside the lighthouse](../assets/figures/primer3-guidance.jpg)
 
@@ -214,8 +217,9 @@ practical on ordinary hardware is
 A separate, smaller model called an **autoencoder** is trained first. Its encoder half compresses an image
 into a much smaller grid of numbers, called the **latent**, that keeps the image's content and
 structure while discarding redundant pixel-level detail, and its decoder half turns a latent back
-into a full image. In Stable Diffusion, a 1024-pixel square image becomes a latent one eighth as
-wide and one eighth as tall. The diffusion model then does all its work in this compact latent space: the
+into a full image. In Stable Diffusion the latent is one eighth the width and height of the image,
+with four values per position instead of three colors, so a 1024 by 1024 image becomes a 128 by 128
+latent holding 48 times fewer numbers. The diffusion model then does all its work in this compact latent space: the
 static it starts from is latent-sized, every denoising step runs on the latent, and only at the
 very end does the decoder expand the final latent into pixels. The images look just as detailed,
 because the decoder restores the fine texture, while each denoising step handles far fewer numbers.
@@ -234,8 +238,8 @@ of the work on diffusion since 2020 has gone into needing fewer of them.
 One line of work improves the procedure for stepping. The original method took small, partly random
 steps and needed hundreds or even a thousand of them. Methods such as
 [DDIM](https://arxiv.org/abs/2010.02502) showed that the same trained model could take larger,
-more deliberate steps and reach a good image in far fewer. The family of step procedures is called
-**samplers**, and image tools usually let you choose among them. Even with a good sampler, too few
+more deliberate steps and reach a good image in far fewer. These stepping procedures are the
+samplers mentioned earlier, and image tools usually let you choose among them. Even with a good sampler, too few
 steps leaves the job unfinished, as the same prompt and seed run for different step counts show.
 
 ![The lighthouse painting from the same seed with 2, 5, 10, and 30 steps: at 2 steps the image is a mosaic of meaningless texture; at 5 a soft, fog-bound cliff with a small dark lighthouse; at 10 a clear painting close to the final one; at 30 the finished painting with full detail](../assets/figures/primer3-steps.jpg)
@@ -258,7 +262,7 @@ type-and-watch image generation possible.
 A video is a stack of images, and the best-known video generators, including OpenAI's
 [Sora](https://openai.com/index/video-generation-models-as-world-simulators/), Google's
 [Veo](https://deepmind.google/models/veo/), and open models such as Alibaba's
-[Wan](https://github.com/Wan-Video/Wan2.1), are built on the same recipe. The latent gains a
+[Wan](https://github.com/Wan-Video/Wan2.1), are built on the same recipe, with a latent that gains a
 dimension for time. The autoencoder compresses a clip across neighboring frames as well as within
 each frame, since consecutive frames are nearly identical, and the model starts from static that
 fills every frame of a short clip and denoises the whole clip at once. Sora's report describes
@@ -280,60 +284,56 @@ the next section matters even more for video than for images.
 ## Why diffusion keeps a GPU busy
 
 Every model in this series does two kinds of work on the GPU: it reads its weights from memory,
-and it does arithmetic with them. Which of the two sets the pace depends on how much arithmetic
-each weight is used for once it has been read. A language model writing its answer one token at a
-time reads every weight to produce a single token, so each weight takes part in only a tiny amount
-of arithmetic before the next one is needed. The arithmetic units finish almost immediately and
-then wait for memory, which is why the rest of the series measures everything in bytes moved per
-token. When the same model reads a prompt, which [the first primer]({{ '/articles/primer/' | relative_url }})
-calls prefill, each weight is applied to every token of the prompt at once, and the balance flips:
-the GPU has more arithmetic than its units can finish in the time it takes to read the next
-weight, and arithmetic sets the pace.
+and it does arithmetic with them. Which one sets the pace depends on how many operations the model
+does for each byte it reads, often called its arithmetic intensity. A language model writing one
+token at a time multiplies each weight matrix by a single vector, the new token, so every weight is
+read from memory to take part in one multiply and add. The arithmetic units finish almost at once
+and wait for the next weights to arrive. That makes decode **memory-bound**, which is why the rest
+of the series measures everything in bytes moved per token. When the same model reads a prompt,
+the step [the first primer]({{ '/articles/primer/' | relative_url }}) calls prefill, each weight
+matrix multiplies a matrix with one row per prompt token. Every weight read now feeds thousands of
+operations, the arithmetic units become the bottleneck, and prefill is **compute-bound**.
 
-Every step of a diffusion model looks like a prefill, because each weight read from memory is
-applied to every position of the latent at once. For Stable Diffusion at 1024 by 1024 pixels,
-the latent has more than sixteen thousand positions at its full-resolution layers; transformer-based
-models cut the same latent into roughly four thousand patches. Each step is therefore like
-prefilling a prompt thousands of tokens long, and a 30-step image does that 30 times in a row. Even
-for one user asking for one image, the GPU's arithmetic units are the busy part and memory has
-time to spare. Picture a cook who has to fetch every ingredient from a distant pantry. Cooking one
-bite per trip, as a language model writing one token does, the cook spends nearly all the time
-walking; cooking a whole banquet with each trip, as a diffusion step does, the cook spends it at
-the stove, and the only way to finish sooner is a faster stove or fewer dishes.
+Every step of a diffusion model looks like a prefill. Its weight matrices multiply a matrix with
+one row per position of the latent, and there are many positions: for Stable Diffusion at 1024 by
+1024 pixels, more than sixteen thousand at the full-resolution layers, while transformer-based
+models cut the same latent into roughly four thousand patches. A 30-step image is like prefilling
+a prompt thousands of tokens long, 30 times in a row. Even for a single image for a single user,
+the arithmetic units are the busy part of the GPU and memory has bandwidth to spare.
 
 ![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once](../assets/figures/primer3-d3-gpu.png)
 
-That one fact changes what makes diffusion cheap or expensive:
+Being compute-bound from the first image changes what makes diffusion cheap or expensive:
 
-- **Batching helps much less.** A language model server can add requests to a step almost for free,
-  because the weights are read once anyway and the arithmetic units were idle,
-  as [Part 3]({{ '/articles/part-3/' | relative_url }}) measured. A diffusion step has no idle
-  arithmetic to fill, so four images at once take close to four times as long as one, and the
-  cost per image barely falls.
-- **Guidance costs a second pass.** Running the model with and without the prompt doubles the
-  arithmetic in every step. The two passes are usually run together as a batch of two, but for the
-  reason above that batch takes nearly twice as long, which is why some recent models are trained
-  to build guidance in and need only one pass.
-- **Resolution costs more than it looks.** Doubling the width and height quadruples the number of
+- Batching helps much less. A language model server can add requests to a decode step almost for
+  free, because the weights are read once anyway and the arithmetic units were idle, as
+  [Part 3]({{ '/articles/part-3/' | relative_url }}) measured. A diffusion step has no idle
+  arithmetic to fill, so four images at once take close to four times as long as one, and the cost
+  per image barely falls.
+- Guidance doubles the arithmetic. Running the model with and without the prompt usually happens as
+  one batch of two, and for the same reason that batch takes nearly twice as long as a single pass.
+  Some recent models are trained with guidance built in so that they need only one pass.
+- Resolution costs more than it looks. Doubling the width and height quadruples the number of
   positions, so most layers do four times the work, and attention, which compares every position
   with every other, does about sixteen times as much. Models are trained at a native size and
   usually generate there, with a separate upscaling step for larger pictures.
-- **Steps are the biggest multiplier.** The total cost is the number of steps times the cost of one
-  step, so the samplers, straighter paths, and distilled models described above attack the cost
+- Steps are the biggest multiplier. The total cost is the number of steps times the cost of one
+  step, so the samplers, straighter paths, and distilled models described above cut the cost
   directly: an image made in four steps does a small fraction of the work of one made in thirty.
-- **Smaller numbers help only if the arithmetic gets faster.**
+- Smaller number formats help only if the arithmetic runs in them.
   [Part 6]({{ '/articles/part-6/' | relative_url }}) compressed a language model's weights so that
-  each token moved fewer bytes. For diffusion, bytes are not the limit, so compressing the weights
-  saves memory but little time; what speeds it up is doing the arithmetic itself in a smaller
-  format, such as 8-bit, on GPUs with units built for it.
-- **Memory holds steady.** A diffusion model has no cache that grows as a conversation does. Memory
-  holds the weights, the text encoders, and the working values of one step, which grow with the
-  resolution, and the decoder needs a burst of memory at the very end when it expands the latent
-  to full size.
+  each token moved fewer bytes, which helps a memory-bound step. A compute-bound step gains little
+  from smaller weights alone, which save memory but are expanded back before the arithmetic. What
+  speeds it up is doing the matrix multiplies themselves in a smaller format, such as 8-bit, on GPUs
+  with hardware support for it.
+- Memory use is fixed per image. A diffusion model has no cache that grows during generation the way
+  a language model's KV cache does. Memory holds the weights, the text encoders, and the activations
+  of one step, which grow with resolution, and the decoder needs a burst of extra memory at the end
+  when it expands the latent to full size.
 
-Video is the extreme case. Its latent multiplies the positions of an image by the number of
-frames, so each step does the arithmetic of a prefill tens of thousands of tokens long, with
-attention growing fastest of all.
+Video pushes all of this further. Its latent multiplies the positions of an image by the number of
+latent frames, so each step does the arithmetic of a prefill tens of thousands of tokens long, and
+attention, which grows with the square of the positions, takes a larger share of the work.
 
 ## A brief look at text
 
@@ -377,9 +377,10 @@ in detail.
    did**, thanks to better samplers, straighter paths, and distilled fast models.
 5. **Video is the same recipe with time added.** Denoising every frame together keeps a clip
    consistent, and the cost grows quickly with the clip's length.
-6. **Every diffusion step is like a prefill.** Each weight read is applied to thousands of
-   positions, so the GPU is busy with arithmetic even for a single image; the cost is set by steps,
-   resolution, and guidance, and batching helps far less than it does for a language model.
+6. **Every diffusion step is compute-bound, like a prefill.** Each weight read is applied to
+   thousands of positions, so the arithmetic units are the bottleneck even for a single image; the
+   cost is set by steps, resolution, and guidance, and batching helps far less than it does for a
+   language model.
 7. **Text diffusion replaces noise with blanks** and fills many words per step, faster but prone to
    clashes between words chosen together; a future post picks it up.
 
@@ -432,15 +433,15 @@ in detail.
 | **Diffusion model** | a generator that learns to reverse a gradual corruption process, producing an output by starting from pure noise and cleaning it up over many steps. |
 | **Noise level** | how much corruption has been applied, from barely any to pure noise; the model is always told the current level. |
 | **Denoising step** | one run of the whole model over the whole output, which estimates the noise and removes part of it. |
-| **Seed** | the number that generates the starting noise; the same seed and settings reproduce the same image. |
+| **Seed** | the starting value of the random number generator that draws the starting noise; the same seed and settings reproduce the same image. |
 | **U-Net** | the design used by most early diffusion models, which shrinks the image to reason about its layout and expands it back, with shortcuts that preserve fine detail. |
 | **Diffusion Transformer** | a denoising model that cuts the image into patches and treats them like tokens in a transformer. |
 | **Text encoder** | a language model, such as CLIP's text half or T5, that turns the prompt into vectors the denoiser can attend to. |
 | **Classifier-free guidance** | running the model with and without the prompt and moving further in the direction the prompt adds; the guidance scale sets how far. |
 | **Latent diffusion** | doing the denoising in a compressed latent space produced by an autoencoder, and decoding to pixels only at the end. |
-| **Sampler** | the procedure for stepping from noise to image; better samplers reach a good image in fewer steps. |
+| **Sampler** | the loop that steps from noise to image, deciding how much estimated noise to remove at each step; better samplers reach a good image in fewer steps. |
 | **Distillation** | training a fast student model to reproduce a slow teacher's results in a few steps or one. |
-| **Prefill-like step** | a step in which each weight read from memory is applied to many positions at once, so arithmetic rather than memory sets the pace; every diffusion step is one. |
+| **Memory-bound / compute-bound** | whether a step's speed is limited by reading weights from memory, as in token-by-token decode, or by the arithmetic itself, as in prefill and every diffusion step. |
 | **Masked diffusion** | diffusion for text, where corruption means blanking out tokens and generation fills the blanks in over several steps. |
 
 ---
@@ -450,8 +451,7 @@ default sampler, prompt "a lighthouse on a rocky cliff at sunset, waves crashing
 painting", 30 steps, guidance 7, and seed 7 unless a figure says otherwise; the canvas row decodes
 the noisy latent at each step and the guess row decodes the sampler's prediction of the clean
 latent. The text example comes from LLaDA-8B-Instruct with its reference sampler. Both ran on one
-A10G. The scripts, the raw
-text traces, and the figure renderer are in
+A10G. The scripts, the raw text traces, and the figure renderer are in
 [`experiments/primer-3-diffusion/`](https://github.com/mapathak-commits/inference-wall/tree/main/experiments/primer-3-diffusion).*
 
 ---
