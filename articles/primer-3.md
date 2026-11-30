@@ -128,59 +128,62 @@ why image tools let you fix the seed to reproduce a result.
 ## Inside the denoising model
 
 The denoising model takes the noisy latent and the current noise level and returns its estimate of
-the noise, a tensor of exactly the same shape as its input: 128 by 128 positions with four values
-each, for a 1024 by 1024 image in Stable Diffusion. To estimate well, it has to work at two scales.
-Telling grain from real texture is a local decision about a small neighborhood of positions, while
-deciding that a smudge in one corner should become a cliff that matches the horizon needs the whole
-picture.
+the noise, a tensor of exactly the same shape as its input. To estimate well, it has to judge at two
+scales. Telling grain from real texture is a local decision about a small neighborhood of positions,
+while deciding that a smudge in one corner should become a cliff that matches the horizon needs the
+whole picture. Current large image and video models, including
+[Stable Diffusion 3](https://arxiv.org/abs/2403.03206), [FLUX](https://github.com/black-forest-labs/flux),
+and Sora, do this with a transformer, the same architecture used by language models, in a design
+known as the [Diffusion Transformer](https://arxiv.org/abs/2212.09748).
 
-Two architectures do this. The first diffusion models, from about 2020 to 2023, used a U-Net, and
-U-Nets still run many widely used open models, including the version of Stable Diffusion that made
-the pictures here. The newest large models with published designs, such as Stable Diffusion 3,
-FLUX, and Sora, use a transformer instead, and new models have mostly followed them.
+![A Diffusion Transformer as a left-to-right pipeline: a noisy latent cut into a grid of patches goes through a PATCHIFY box, labeled linear plus position, and becomes a row of image tokens, joined by blue prompt tokens; the combined row enters a stack of TRANSFORMER BLOCK boxes, each doing attention over all tokens and then a feed-forward step, repeated many times with no causal mask, while amber arrows feed the noise level into every block to scale and shift its values; the output goes through an UNPATCHIFY box and comes out as a noise estimate with the same shape as the latent](../assets/figures/primer3-d4-architectures.png)
 
-![Two panels. Left, the U-Net: a full-resolution 128 by 128 stage on the left of a U shape steps down to 64 by 64 and then to a small 32 by 32 middle, and back up the right side to full resolution, with dotted skip connections across each level; the full-resolution stages use convolutions only, the 64 by 64 stages add some attention layers and the 32 by 32 middle holds most of them, and a note says the noise level is fed into every stage. Right, the Diffusion Transformer: the latent grid is cut into patches, the patches become a row of tokens, the row passes through a stack of identical transformer blocks in which every patch attends to every other, and the tokens are reassembled into the noise estimate, with amber arrows feeding the noise level into every block](../assets/figures/primer3-d4-architectures.png)
+### From latent to tokens
 
-### The U-Net: shrink to see the whole picture, then expand back
+A transformer works on a sequence of tokens, so the first layer turns the latent into one. It cuts
+the latent into small square patches, two positions on a side in Stable Diffusion 3, so a 128 by 128
+latent becomes a 64 by 64 grid of 4,096 patches. A linear layer projects each patch's values into a
+vector of the model's width, the image equivalent of a token embedding. Attention on its own has no
+idea where a token sits, so each patch also gets a position embedding that encodes its row and
+column, which is how the model knows that one patch is the sky above another.
 
-The [U-Net](https://arxiv.org/abs/1505.04597) was first designed for medical image segmentation.
-Its basic building block is the convolution, a small filter that looks at each position together
-with its immediate neighbors, which is good at local texture but sees only a few positions at a
-time. To see the whole picture, the U-Net shrinks it: it runs a few layers, halves the width and
-height, and repeats, so that in the [version](https://arxiv.org/abs/2307.01952) used here the latent
-goes from 128 by 128 to 64 by 64 to 32 by 32. Each position at the smallest scale summarizes a large
-region of the image, and this is where the model works out the layout. The second half mirrors the
-first, doubling the resolution back to full size.
+### The transformer blocks
 
-Fine detail would be lost on the way through the small middle, so skip connections copy each
-shrinking stage straight across to the expanding stage of the same size, and the drawing of these
-paths forms the U that gives the architecture its name. Attention blocks, which let every position
-look at every other and also carry the prompt, are added at the smaller scales. Attention over all
-sixteen thousand full-resolution positions would be expensive, so the version used here has none at
-full resolution and most of it at 32 by 32.
+The tokens then pass through a stack of transformer blocks like those in
+[the second primer]({{ '/articles/primer-2/' | relative_url }}), each with attention followed by
+a feed-forward network. Attention is where the whole picture comes in: every patch compares itself
+with every other patch and pulls in what is relevant, so the patches forming the top of a lighthouse
+line up with the patches forming its base. The feed-forward network then works on each patch on its
+own, refining local detail. Unlike a language model, there is no causal mask. Nothing is generated
+left to right, so every patch attends to every other patch, before and after it, in every layer.
 
-### The Diffusion Transformer: every patch sees every other
+A final linear layer turns each token back into its patch, and the patches are reassembled into a
+tensor the shape of the latent. Flow-matching models such as Stable Diffusion 3 and FLUX predict the
+direction from noise toward the image instead of the noise itself, but the output has the same
+shape and the sampler uses it the same way.
 
-The transformer version cuts the latent into small square patches, two positions on a side in
-Stable Diffusion 3, so a 128 by 128 latent becomes 4,096 patches, each treated as a token. The
-tokens pass through a stack of transformer blocks like those in
-[the second primer]({{ '/articles/primer-2/' | relative_url }}), with one difference: there is
-no causal mask, because nothing is generated left to right, so every patch attends to every other
-patch in every layer. The output tokens are turned back into patches of the noise estimate.
+### Telling every block the noise level
 
-With attention in every layer, the transformer needs no shrinking stages. The
-[Diffusion Transformer](https://arxiv.org/abs/2212.09748) paper showed that this design keeps
-improving as it grows, much as language models do, and it reuses the training and serving
-infrastructure built for transformers. [Stable Diffusion 3](https://arxiv.org/abs/2403.03206) and
-[FLUX](https://github.com/black-forest-labs/flux) are built this way. The price is that attention
-cost grows with the square of the number of patches, which comes back in the GPU section.
+The model needs the noise level because at heavy noise it should make broad guesses about layout,
+and at light noise it should only touch up detail. The noise level is turned into a vector, much as a
+token becomes an embedding, and every block uses that vector to scale and shift its values, a
+technique called adaptive layer normalization. One set of weights can then handle every step from
+pure static to the finished image. The prompt enters through attention, as the next section
+describes.
 
-### Telling the model how noisy its input is
+The [Diffusion Transformer](https://arxiv.org/abs/2212.09748) paper showed that this design keeps improving as the model grows, much as language models
+do, and it lets image models reuse the training and serving infrastructure built for transformers.
+The price is that attention compares every patch with every other in every layer, so its cost grows
+with the square of the number of patches, which comes back in the GPU section.
 
-Both architectures need the noise level, because at heavy noise the model should make broad guesses
-about layout and at light noise it should only touch up detail. The noise level is turned into a
-vector, much as a token becomes an embedding, and fed into every block, so one set of weights can
-handle every step from pure static to the finished image.
+### Earlier models: the U-Net
+
+Diffusion models from about 2020 to 2023, including [the version of Stable Diffusion](https://arxiv.org/abs/2307.01952)
+that made the pictures here, used a [U-Net](https://arxiv.org/abs/1505.04597) instead. It is a mostly
+convolutional network that halves the image's width and height a few times to see the overall
+layout, doubles it back up, and uses skip connections to carry fine detail across, with attention
+only at the coarser scales. U-Nets still run many popular open models, but new large models have
+moved to transformers.
 
 ## Steering the picture with words
 
@@ -191,17 +194,17 @@ Google's [Imagen](https://arxiv.org/abs/2205.11487) were early systems that made
 
 The caption first goes through a **text encoder**, a separate language model that turns the words
 into a sequence of vectors. Early models used the text half of [CLIP](https://arxiv.org/abs/2103.00020),
-a model trained to match images with their descriptions, and the version of Stable Diffusion used
-here combines two CLIP encoders. Later models add larger encoders such as
-[T5](https://arxiv.org/abs/1910.10683), which handle long, detailed prompts better. The encoder runs
+a model trained to match images with their descriptions. Later models add larger encoders such as
+[T5](https://arxiv.org/abs/1910.10683), which handle long, detailed prompts better; Stable Diffusion
+3 combines two CLIP encoders with T5. The encoder runs
 once per image, since the prompt does not change between steps.
 
-Inside the denoising model, the image connects to the prompt through attention. In a U-Net this is
-**cross-attention**: each region of the image looks up the words relevant to it, so the region where
-a face is forming can draw on "smiling" while the region at the top draws on "sunset". In
-transformer designs, the prompt's vectors and the image's patches sit in one sequence and attend to
-each other. Either way, the prompt shapes every step, especially the early ones where the layout is
-decided.
+Inside the transformer, the prompt's vectors are placed in the same sequence as the image's patch
+tokens, and attention runs over both. Each patch can then look up the words relevant to it, so the
+patches where a face is forming draw on "smiling" while the patches at the top draw on "sunset".
+Stable Diffusion 3 gives the text tokens and the image tokens separate weights and joins them only
+in attention. Older U-Net models do the same lookup in a separate step called cross-attention.
+Either way, the prompt shapes every step, especially the early ones where the layout is decided.
 
 ## Guidance: turning up the prompt
 
@@ -229,9 +232,10 @@ and most of that work goes into detail the eye barely registers.
 [Latent diffusion](https://arxiv.org/abs/2112.10752), the basis of Stable Diffusion, fixes this with
 a separate, smaller model called an **autoencoder**. Its encoder compresses an image into a much
 smaller grid of numbers, the **latent**, that keeps the content and structure, and its decoder turns
-a latent back into a full image. In Stable Diffusion the latent is one eighth the width and height
-of the image, with four values per position instead of three colors, so a 1024 by 1024 image becomes
-a 128 by 128 latent holding 48 times fewer numbers.
+a latent back into a full image. In the version of Stable Diffusion used here, the latent is one eighth the
+width and height of the image, with four values per position instead of three colors, so a 1024 by
+1024 image becomes a 128 by 128 latent holding 48 times fewer numbers. Stable Diffusion 3 keeps the
+same 128 by 128 size with sixteen values per position.
 
 The diffusion model does all its work on the latent: it starts from latent-sized static, every step
 runs on the latent, and only at the end does the decoder expand the result into pixels, restoring
@@ -297,15 +301,14 @@ why batching many users into one step is nearly free. Prefill, the step in which
 same weights by a matrix with one row per prompt token. A 2,000-token prompt does roughly 2,000
 operations per byte, well past the balance point, so prefill is compute-bound.
 
-A diffusion step is in the same position as prefill, and often further past the line, because each
-weight is applied at every position of the latent. In the U-Net used here, a convolution at full
-resolution applies each of its weights at all 16,384 positions of the 128 by 128 grid, and even the
-smallest 32 by 32 stage applies them at 1,024 positions. A transformer-based model applies each
-weight to 4,096 patch tokens for a 1024-pixel image. Every one of these is several times past the
-balance point, so a diffusion step is compute-bound even for a single image for a single user, and
-a 30-step image is 30 such passes in a row.
+A diffusion step is in the same position as prefill, and often further past the line, because a
+Diffusion Transformer applies each weight to every patch token at once. That is 4,096 tokens for a
+1024-pixel image, 16,384 for a 2048-pixel image, and still 1,024 for a small 512-pixel one. Every
+one of these is several times past the balance point, so a diffusion step is compute-bound even for
+a single image for a single user, and a 30-step image is 30 such passes in a row. U-Nets land in the
+same place, since each convolution weight is applied at every position of its stage.
 
-![A horizontal bar chart on a log scale of operations per byte of weights read, with a shaded band marking a GPU's balance point at about 150 to 400. A language model writing one token sits at 1, far to the left in the memory-bound region. Prefill of a 2,000-token prompt sits at 2,000, and the diffusion steps sit at 1,024 for the U-Net's smallest stage, 4,096 for a transformer model at 1024 pixels, and 16,384 for the U-Net's full-resolution stage, all to the right in the compute-bound region](../assets/figures/primer3-d5-ops-per-byte.png)
+![A horizontal bar chart on a log scale of operations per byte of weights read, with a shaded band marking a GPU's balance point at about 150 to 400. A language model writing one token sits at 1, far to the left in the memory-bound region. Prefill of a 2,000-token prompt sits at 2,000, and diffusion steps sit at 1,024 patches for a 512-pixel image, 4,096 for a 1024-pixel image, and 16,384 for a 2048-pixel image, all to the right in the compute-bound region](../assets/figures/primer3-d5-ops-per-byte.png)
 
 ![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once](../assets/figures/primer3-d3-gpu.png)
 
@@ -326,8 +329,8 @@ arithmetic it needs, and that comes down to a few multipliers.
   twice as long as one pass. Some recent models are trained with guidance built in so that they
   need only one pass.
 - Model size matters in proportion. A model with more parameters does more arithmetic at every
-  position, so a 12-billion-parameter transformer such as FLUX does much more work per step than
-  the 2.6-billion-parameter U-Net used here.
+  position, so a 12-billion-parameter model such as FLUX does several times the work per step of
+  the 2-billion-parameter Stable Diffusion 3 Medium.
 
 ### What it means for serving
 
@@ -378,9 +381,8 @@ gains speed by writing many words per step and loses quality when too many are c
    starting from pure noise and removing it a step at a time.
 2. **Images form coarse to fine.** Early steps decide the composition, late steps add detail, and
    the seed decides which of the many possible images appears.
-3. **The denoiser must see local texture and the whole picture.** U-Nets do it by shrinking and
-   expanding the image; the newer transformer models do it with attention between every pair of
-   patches.
+3. **The denoiser is a transformer over image patches.** Attention between every pair of patches
+   lets it see the whole picture, and the noise level and the prompt reach every block.
 4. **The prompt steers every step** through a text encoder and attention, and guidance pushes
    further toward it by running the model twice per step.
 5. **Most image models work on a small compressed latent and need far fewer steps than they once
