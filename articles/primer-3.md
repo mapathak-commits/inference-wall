@@ -47,7 +47,7 @@ future post will treat in depth.
 
 The explanations skip the probability theory that makes the method rigorous, and the papers
 linked along the way, gathered in a list at the end, have the exact version. Every example of a
-model at work here was generated for this primer on one GPU, the images with
+model at work here was generated for this primer, the images with
 [Stable Diffusion](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0).
 
 ## The core idea: ruining an image is easy, so learn to undo it
@@ -450,9 +450,7 @@ in detail.
 default sampler, prompt "a lighthouse on a rocky cliff at sunset, waves crashing below, oil
 painting", 30 steps, guidance 7, and seed 7 unless a figure says otherwise; the canvas row decodes
 the noisy latent at each step and the guess row decodes the sampler's prediction of the clean
-latent. The text example comes from LLaDA-8B-Instruct with its reference sampler. Both ran on one
-A10G. The scripts, the raw text traces, and the figure renderer are in
-[`experiments/primer-3-diffusion/`](https://github.com/mapathak-commits/inference-wall/tree/main/experiments/primer-3-diffusion).*
+latent. The text example comes from LLaDA-8B-Instruct with its reference sampler.*
 
 ---
 
