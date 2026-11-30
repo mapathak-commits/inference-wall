@@ -144,16 +144,22 @@ For a 1024 by 1024 image in Stable Diffusion, that is a grid of 128 by 128 posit
 make a good estimate, the model has to work at two scales at once. Telling grain apart from real
 texture is a local decision, made by looking at a small neighborhood of positions. Deciding that a
 smudge in one corner should become a cliff, consistent with the horizon on the far side of the
-picture, requires seeing the whole image. The two main architectures solve this in different ways.
+picture, requires seeing the whole image.
+
+Two architectures do this. The first diffusion models, from about 2020 to 2023, used a U-Net, and
+U-Nets still run many widely used open models, including the version of Stable Diffusion that made
+the pictures here. The newest large models with published designs, such as Stable Diffusion 3,
+FLUX, and video models like Sora, use a transformer instead, and new models have mostly followed
+them. Both are worth knowing: the U-Net shows the problem clearly, and the transformer is where the
+field has moved.
 
 ![Two panels. Left, the U-Net: a full-resolution 128 by 128 stage on the left of a U shape steps down to 64 by 64 and then to a small 32 by 32 middle, and back up the right side to full resolution, with dotted skip connections across each level; the full-resolution stages use convolutions only, the 64 by 64 stages add some attention layers and the 32 by 32 middle holds most of them, and a note says the noise level is fed into every stage. Right, the Diffusion Transformer: the latent grid is cut into patches, the patches become a row of tokens, the row passes through a stack of identical transformer blocks in which every patch attends to every other, and the tokens are reassembled into the noise estimate, with amber arrows feeding the noise level into every block](../assets/figures/primer3-d4-architectures.png)
 
 ### The U-Net: shrink to see the whole picture, then expand back
 
-Most diffusion models of the last several years, including the original Stable Diffusion models
-and [the version](https://arxiv.org/abs/2307.01952) that made the pictures here, use a
-[U-Net](https://arxiv.org/abs/1505.04597), an architecture first designed for medical image
-segmentation. Its basic building block is the convolution, a small filter that looks at each
+The [U-Net](https://arxiv.org/abs/1505.04597) was first designed for medical image segmentation,
+and the original Stable Diffusion models, including [the version](https://arxiv.org/abs/2307.01952)
+used here, are built on it. Its basic building block is the convolution, a small filter that looks at each
 position together with its immediate neighbors. Convolutions are good at local texture, but each
 one sees only a few positions at a time.
 
@@ -178,7 +184,7 @@ the 64 by 64 scale, and most of them at the 32 by 32 scale, where the layout is 
 
 ### The Diffusion Transformer: every patch sees every other
 
-Recent models replace the U-Net with a transformer, the same architecture used by language
+Newer models replace the U-Net with a transformer, the same architecture used by language
 models. The latent is cut into small square patches, two positions on a side in Stable Diffusion
 3, so a 128 by 128 latent becomes 4,096 patches. Each patch is flattened into a vector and treated
 as a token. The tokens pass through a stack of transformer blocks, each with attention and a
@@ -305,105 +311,115 @@ type-and-watch image generation possible.
 
 ## Video: the same idea with time added
 
-A video is a stack of images, and the best-known video generators use the same recipe. These include
-OpenAI's [Sora](https://openai.com/index/video-generation-models-as-world-simulators/), Google's
-[Veo](https://deepmind.google/models/veo/), and open models such as Alibaba's
-[Wan](https://github.com/Wan-Video/Wan2.1). The main change is that the latent gains a dimension
-for time. Consecutive frames are nearly identical, so the autoencoder compresses a clip across
-neighboring frames as well as within each frame. The model then starts from static that fills
-every frame of a short clip and denoises the whole clip at once. Sora's report describes cutting
-this latent into patches that each cover a small region of the picture over a few frames, so
-attention can let a patch in one frame look at patches in every other frame.
-
-Denoising every frame together is what keeps a video consistent. A face that settles in the early
-steps settles in every frame at the same moment, so it does not drift or flicker as the clip
-plays. Motion is decided the same way composition is for a single image: roughly in the first
-steps, and in detail by the last. Prompts, guidance, and the methods for using fewer steps all
-carry over unchanged.
-
-The cost is why generated clips are short. Every extra second adds frames to the latent, and every
-step has to process all of them. Attention also compares patches across the whole clip, so its work
-grows much faster than the clip's length. A few seconds of video means a latent many times larger
-than one image's, which is why a clip often takes minutes where an image takes seconds.
+Video generators such as OpenAI's
+[Sora](https://openai.com/index/video-generation-models-as-world-simulators/), Google's
+[Veo](https://deepmind.google/models/veo/), and Alibaba's open [Wan](https://github.com/Wan-Video/Wan2.1)
+use the same recipe with time added to the latent. The autoencoder compresses a clip across
+neighboring frames as well as within each frame, and the model denoises every frame of a short
+clip together, starting from static that fills all of them. Because every frame settles at the
+same steps, a face or a building stays consistent instead of flickering from frame to frame. The
+cost grows quickly with length, since every extra second adds frames that every step must
+process, and attention across the whole clip grows faster still.
 
 ## Why diffusion keeps a GPU busy
 
-Every model in this series does two kinds of work on the GPU: it reads its weights from memory,
-and it does arithmetic with them. Which one sets the pace depends on how many operations the model
-does for each byte it reads, often called its arithmetic intensity. A language model writing one token at a time multiplies each weight matrix by a single vector, the
-new token. Every weight is read from memory to take part in just one multiply and add. The arithmetic units finish almost at once
-and wait for the next weights to arrive. That makes decode **memory-bound**, which is why the rest
-of the series measures everything in bytes moved per token. When the same model reads a prompt,
-the step [the first primer]({{ '/articles/primer/' | relative_url }}) calls prefill, each weight
-matrix multiplies a matrix with one row per prompt token. Every weight read now feeds thousands of
-operations, the arithmetic units become the bottleneck, and prefill is **compute-bound**.
+Every model in this series does two kinds of work on the GPU: it reads its weights from memory, and
+it does arithmetic with them. A GPU can do far more arithmetic than its memory can feed. A modern
+data-center GPU performs a few hundred operations in the time it takes to read one byte from its
+memory, and that ratio is the GPU's balance point. Whether a step is limited by memory or by
+arithmetic depends on how many operations it does for each byte it reads, often called its
+arithmetic intensity. A step below the balance point leaves the arithmetic units waiting for data
+and is **memory-bound**. A step above it keeps them busy while memory waits, and is
+**compute-bound**.
 
-Every step of a diffusion model looks like a prefill. Its weight matrices multiply a matrix with
-one row per position of the latent, and there are many positions: for Stable Diffusion at 1024 by
-1024 pixels, more than sixteen thousand at the full-resolution layers, while transformer-based
-models cut the same latent into roughly four thousand patches. A 30-step image is like prefilling
-a prompt thousands of tokens long, 30 times in a row. Even for a single image for a single user,
-the arithmetic units are the busy part of the GPU and memory has bandwidth to spare.
+A language model writing one token at a time sits far below that line. It multiplies each weight
+matrix by a single vector, the new token, so each two-byte weight is read from memory to take part
+in one multiply and one add, about one operation per byte. The arithmetic units are idle almost all
+of the time, which is why the rest of the series measures everything in bytes moved per token, and
+why batching many users into one step is nearly free. Prefill, the step in which
+[the first primer]({{ '/articles/primer/' | relative_url }}) reads a whole prompt, multiplies the
+same weights by a matrix with one row per prompt token. A 2,000-token prompt does roughly 2,000
+operations per byte, well past the balance point, so prefill is compute-bound.
+
+A diffusion step is in the same position as prefill, and often further past the line, because each
+weight is applied at every position of the latent. In the U-Net used here, a convolution at full
+resolution applies each of its weights at all 16,384 positions of the 128 by 128 grid, and even the
+smallest 32 by 32 stage applies them at 1,024 positions. A transformer-based model applies each
+weight to 4,096 patch tokens for a 1024-pixel image. Every one of these is several times past the
+balance point, so a diffusion step is compute-bound even for a single image for a single user, and
+a 30-step image is 30 such passes in a row.
+
+![A horizontal bar chart on a log scale of operations per byte of weights read, with a shaded band marking a GPU's balance point at about 150 to 400. A language model writing one token sits at 1, far to the left in the memory-bound region. Prefill of a 2,000-token prompt sits at 2,000, and the diffusion steps sit at 1,024 for the U-Net's smallest stage, 4,096 for a transformer model at 1024 pixels, and 16,384 for the U-Net's full-resolution stage, all to the right in the compute-bound region](../assets/figures/primer3-d5-ops-per-byte.png)
 
 ![Two panels. Left, writing one token at a time: four rows, each showing the full stack of the model's weights feeding a single new amber token at the end of a growing row of earlier tokens. Right, one diffusion step: the same stack of weights read once, with arrows fanning out to a six-by-six grid of amber cells, every patch or position updated at once](../assets/figures/primer3-d3-gpu.png)
 
-Being compute-bound from the first image changes what makes diffusion cheap or expensive:
+### What makes an image expensive
 
-- Batching helps much less. A language model server can add requests to a decode step almost for
-  free, because the weights are read once anyway and the arithmetic units were idle, as
-  [Part 3]({{ '/articles/part-3/' | relative_url }}) measured. A diffusion step has no idle
-  arithmetic to fill, so four images at once take close to four times as long as one, and the cost
-  per image barely falls.
-- Guidance doubles the arithmetic. Running the model with and without the prompt usually happens as
-  one batch of two, and for the same reason that batch takes nearly twice as long as a single pass.
-  Some recent models are trained with guidance built in so that they need only one pass.
+Because the arithmetic units set the pace, the time to make an image follows the amount of
+arithmetic it needs, and that comes down to a few multipliers.
+
+- The number of steps is the largest. The total cost is the steps times the cost of one step, so
+  the samplers, straighter paths, and distilled models described earlier cut the cost directly. An
+  image made in four steps does a small fraction of the work of one made in thirty.
 - Resolution costs more than it looks. Doubling the width and height quadruples the number of
   positions, so most layers do four times the work, and attention, which compares every position
   with every other, does about sixteen times as much. Models are trained at a native size and
   usually generate there, with a separate upscaling step for larger pictures.
-- Steps are the biggest multiplier. The total cost is the number of steps times the cost of one
-  step, so the samplers, straighter paths, and distilled models described above cut the cost
-  directly: an image made in four steps does a small fraction of the work of one made in thirty.
+- Guidance doubles the work, since the model runs once with the prompt and once without. The two
+  passes usually run together as a batch of two, and on a compute-bound GPU that batch takes nearly
+  twice as long as one pass. Some recent models are trained with guidance built in so that they
+  need only one pass.
+- Model size matters in proportion. A model with more parameters does more arithmetic at every
+  position, so a 12-billion-parameter transformer such as FLUX does much more work per step than
+  the 2.6-billion-parameter U-Net used here.
+
+### What it means for serving
+
+The same fact turns several habits from language model serving around.
+
+- Batching helps much less. A language model server adds requests to a decode step almost for free,
+  because the weights are read once anyway and the arithmetic units were idle, as
+  [Part 3]({{ '/articles/part-3/' | relative_url }}) measured. A diffusion step has no idle
+  arithmetic to fill, so four images at once take close to four times as long as one, and the cost
+  per image barely falls. Diffusion servers therefore tend to keep batches small to protect latency,
+  and add GPUs to add capacity.
+- The GPU to buy is the one with the most arithmetic. Language model decode is priced by memory
+  bandwidth, which is why [Part 9]({{ '/articles/part-9/' | relative_url }}) found that a CPU with
+  fast memory can rival a GPU. Diffusion is priced by the arithmetic throughput of the GPU,
+  especially in the low-precision formats the model can use.
 - Smaller number formats help only if the arithmetic runs in them.
   [Part 6]({{ '/articles/part-6/' | relative_url }}) compressed a language model's weights so that
-  each token moved fewer bytes, which helps a memory-bound step. A compute-bound step gains little
-  from smaller weights alone, which save memory but are expanded back before the arithmetic. What
-  speeds it up is doing the matrix multiplies themselves in a smaller format, such as 8-bit, on GPUs
-  with hardware support for it.
-- Memory use is fixed per image. A diffusion model has no cache that grows during generation the way
-  a language model's KV cache does. Memory holds the weights, the text encoders, and the activations of one step, which grow with
-resolution. The decoder needs a burst of extra memory at the end, when it expands the latent to
-full size.
+  each token moved fewer bytes, which speeds up a memory-bound step. A compute-bound step gains
+  little from smaller weights alone, which save memory but are expanded back before the arithmetic.
+  What speeds it up is doing the matrix multiplies themselves in a smaller format, such as 8-bit,
+  on GPUs with hardware support for it.
+- Per-step overheads matter less. [Part 11]({{ '/articles/part-11/' | relative_url }}) showed that
+  the CPU's cost of launching kernels is a large share of a small decode step. A diffusion step's
+  kernels are large and long-running, so launch overhead is a small share of the step, while
+  efficient attention kernels such as the [FlashAttention]({{ '/articles/part-8/' | relative_url }})
+  family matter more as resolution grows.
+- Memory use is fixed per image. A diffusion model has no cache that grows during generation the
+  way a language model's KV cache does. Memory holds the weights, the text encoders, and the
+  activations of one step, which grow with resolution. In some recent models the text encoder is as
+  large as the denoiser, even though it runs only once per image, so servers often move it off the
+  GPU after use. The decoder needs a burst of extra memory at the end, when it expands the latent to
+  full size, which is why very large images are often decoded in tiles.
 
-Video pushes all of this further. Its latent has the positions of an image multiplied by the
-number of latent frames, so each step does the arithmetic of a prefill tens of thousands of tokens
-long. Attention, whose work grows with the square of the number of positions, takes a larger share
-of it.
+Video takes all of this further. Its latent multiplies the positions of an image by the number of
+latent frames, so each step does the arithmetic of a prefill tens of thousands of tokens long, and
+attention, whose work grows with the square of the number of positions, takes a larger share.
 
 ## A brief look at text
 
-Text is harder to diffuse than images because it is made of discrete tokens: a pixel can be a
-little brighter, but no word is ten percent noisier than "lighthouse". The approach that works,
-called **masked diffusion**, replaces adding noise with hiding. Training blanks out a random fraction of a real passage and asks the model to fill in the blanks.
-The fully corrupted state, the equivalent of pure static, is a passage that is entirely blank. To generate, the model starts
-from a blank response of a chosen length, predicts a word for every blank at once, keeps the
-predictions it is most confident about, and repeats until no blanks remain. Because it works on
-every position together, each position may look at every other, unlike a language model that only
-ever looks back at the words before it.
-
-![Eight snapshots of a 48-position response being filled over 24 steps. Step 1: all blank except two end-of-response markers at the very end. Step 4: the opening words "The lighthouse stands tall against" and a final period. Step 8: "the sky, its" and, near the end, "across the sea." Later steps fill the middle, "hues of the setting. As the sun dips below the horizon", and by step 24 every position holds a word](../assets/figures/primer3-text-unmask.png)
-
-The figure shows [LLaDA](https://github.com/ML-GSAI/LLaDA), an open text diffusion model,
-describing a lighthouse at sunset, two positions per step. It first decided where the response
-would end, then wrote the opening words and the closing phrase, and filled in the middle last. The
-appeal is speed and flexibility: filling many words per run of the model needs fewer runs than
-writing one word at a time, and editing or filling in the middle of a passage comes naturally. The
-catch is that words filled in the same step are chosen without seeing each other. Asked to fill
-twenty-four positions per step instead of two, the same request collapsed into "The lighthouse
-stands, the the the the". Commercial models such as Inception Labs' [Mercury](https://arxiv.org/abs/2506.17298) and Google
-DeepMind's experimental [Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/) show
-the approach working at scale. A future post in this series will cover text diffusion, and what it
-means for serving, in detail.
+Diffusion has also been adapted to text, where noise cannot be added to a discrete word. Masked
+diffusion replaces noise with blanks. Training hides a random fraction of a passage and asks the
+model to fill it in, and generation starts from an entirely blank response and fills in the
+positions the model is most confident about, several per step, until none are left. Open models
+such as [LLaDA](https://github.com/ML-GSAI/LLaDA) and commercial ones such as Inception Labs'
+[Mercury](https://arxiv.org/abs/2506.17298) and Google DeepMind's
+[Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/) show the approach working. It
+gains speed by writing many words per step and loses quality when too many are chosen at once. A
+future post will cover text diffusion and what it means for serving.
 
 ## Key takeaways
 
@@ -413,19 +429,21 @@ means for serving, in detail.
 2. **Images form coarse to fine.** Early steps decide the composition and late steps add the
    detail, and the starting noise, set by the seed, decides which of the many possible images
    appears.
-3. **The prompt steers every step.** A text encoder turns the prompt into vectors, attention lets
+3. **The denoiser must see local texture and the whole picture.** U-Nets do it by shrinking and
+   expanding the image, and the newer transformer models, which most new models use, do it with
+   attention between every pair of patches.
+4. **The prompt steers every step.** A text encoder turns the prompt into vectors, attention lets
    each part of the image draw on the relevant words, and guidance pushes the result further toward
    the prompt by running the model twice per step.
-4. **Most image models work on a small compressed latent and need far fewer steps than they once
-   did**, thanks to better samplers, straighter paths, and distilled fast models.
-5. **Video is the same recipe with time added.** Denoising every frame together keeps a clip
-   consistent, and the cost grows quickly with the clip's length.
-6. **Every diffusion step is compute-bound, like a prefill.** Each weight read is applied to
-   thousands of positions, so the arithmetic units are the bottleneck even for a single image; the
-   cost is set by steps, resolution, and guidance, and batching helps far less than it does for a
-   language model.
-7. **Text diffusion replaces noise with blanks** and fills many words per step, faster but prone to
-   clashes between words chosen together; a future post picks it up.
+5. **Most image models work on a small compressed latent and need far fewer steps than they once
+   did**, thanks to better samplers, straighter paths, and distilled fast models. Video is the same
+   recipe with time added.
+6. **Every diffusion step is compute-bound, like a prefill.** Each weight read is applied at
+   thousands of positions, far past a GPU's balance point, so the arithmetic units are the
+   bottleneck even for a single image.
+7. **The cost of an image is set by steps, resolution, guidance, and model size**, and serving
+   follows from that: batching helps little, GPUs are chosen for arithmetic throughput, and faster
+   arithmetic formats help where smaller weights alone do not.
 
 ---
 
@@ -460,7 +478,7 @@ means for serving, in detail.
 **Text, for the future post**
 
 - Sahoo et al., 2024, [Simple and Effective Masked Diffusion Language Models](https://arxiv.org/abs/2406.07524) (MDLM).
-- Nie et al., 2025, [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992) (LLaDA), with [code](https://github.com/ML-GSAI/LLaDA) and [weights](https://huggingface.co/GSAI-ML/LLaDA-8B-Instruct): the model that wrote the text example here.
+- Nie et al., 2025, [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992) (LLaDA), with [code](https://github.com/ML-GSAI/LLaDA) and [weights](https://huggingface.co/GSAI-ML/LLaDA-8B-Instruct).
 - Inception Labs, 2025, [Mercury](https://arxiv.org/abs/2506.17298), and Google DeepMind's [Gemini Diffusion](https://deepmind.google/models/gemini-diffusion/).
 
 **Background from other fields**
@@ -493,7 +511,7 @@ means for serving, in detail.
 default sampler, prompt "a lighthouse on a rocky cliff at sunset, waves crashing below, oil
 painting", 30 steps, guidance 7, and seed 7 unless a figure says otherwise; the canvas row decodes
 the noisy latent at each step and the guess row decodes the sampler's prediction of the clean
-latent. The text example comes from LLaDA-8B-Instruct with its reference sampler.*
+latent.*
 
 ---
 
