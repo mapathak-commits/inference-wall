@@ -138,26 +138,73 @@ a result.
 
 ## Inside the denoising model
 
-The denoising model takes a noisy image and a noise level and returns a noise estimate of exactly
-the same shape as the image. For the first several years most diffusion models used a
-[U-Net](https://arxiv.org/abs/1505.04597), an architecture first designed for medical image
-segmentation. It shrinks the image in several stages, so the middle of the model works on a small, coarse
-summary of the whole picture and can reason about its overall layout. It then expands the result
-back to full size. Shortcut connections carry fine detail from the shrinking side
-directly to the matching stage of the expanding side, so the small-scale texture is not lost on
-the way through the coarse middle. The original Stable Diffusion models, including
-[the version](https://arxiv.org/abs/2307.01952) that made the pictures here, are built this way.
+The denoising model does one job at every step. It receives the noisy latent and the current noise
+level, and it returns its estimate of the noise, a tensor of exactly the same shape as its input.
+For a 1024 by 1024 image in Stable Diffusion, that is a grid of 128 by 128 positions with four values at each position. To
+make a good estimate, the model has to work at two scales at once. Telling grain apart from real
+texture is a local decision, made by looking at a small neighborhood of positions. Deciding that a
+smudge in one corner should become a cliff, consistent with the horizon on the far side of the
+picture, requires seeing the whole image. The two main architectures solve this in different ways.
 
-More recent models replace the U-Net with a transformer, the same kind of network that powers
-language models. The image is cut into small square patches, and each patch is treated like a token. Attention then
-lets every patch look at every other patch, the same way each word attends to the others in a
-language model. The
-[Diffusion Transformer](https://arxiv.org/abs/2212.09748) showed that this design scales well as
-the model grows, and large recent image models such as
+![Two panels. Left, the U-Net: a full-resolution 128 by 128 stage on the left of a U shape steps down to 64 by 64 and then to a small 32 by 32 middle, and back up the right side to full resolution, with dotted skip connections across each level; the full-resolution stages use convolutions only, the 64 by 64 stages add some attention layers and the 32 by 32 middle holds most of them, and a note says the noise level is fed into every stage. Right, the Diffusion Transformer: the latent grid is cut into patches, the patches become a row of tokens, the row passes through a stack of identical transformer blocks in which every patch attends to every other, and the tokens are reassembled into the noise estimate, with amber arrows feeding the noise level into every block](../assets/figures/primer3-d4-architectures.png)
+
+### The U-Net: shrink to see the whole picture, then expand back
+
+Most diffusion models of the last several years, including the original Stable Diffusion models
+and [the version](https://arxiv.org/abs/2307.01952) that made the pictures here, use a
+[U-Net](https://arxiv.org/abs/1505.04597), an architecture first designed for medical image
+segmentation. Its basic building block is the convolution, a small filter that looks at each
+position together with its immediate neighbors. Convolutions are good at local texture, but each
+one sees only a few positions at a time.
+
+The U-Net gets a view of the whole picture by shrinking it. It runs a few layers at full
+resolution, halves the width and height, runs more layers, and repeats. In the version used here the
+latent goes from 128 by 128 to 64 by 64 to 32 by 32. Each position at the smallest scale summarizes
+a large region of the image, so a small filter there spans much of the picture, and this is where
+the model works out the layout. The second half mirrors the first, doubling the resolution stage
+by stage until it is back at full size and produces the noise estimate.
+
+Fine detail would be lost on the way through the small middle, so the U-Net adds skip connections
+that copy the output of each shrinking stage straight across to the expanding stage of the same
+size. Drawn on paper, the shrinking path, the middle, and the expanding path form a U, which gives
+the architecture its name. At every stage of the way back up, the model combines the coarse
+decisions coming from the middle with the sharp detail carried across from the same resolution.
+
+Diffusion U-Nets also add attention blocks, which let every position look at every other and tie
+distant parts of the picture together. These blocks also carry the cross-attention to the prompt
+described in the next section. Attention over all sixteen thousand full-resolution positions would
+be expensive, so the version of Stable Diffusion used here has none at full resolution, some at
+the 64 by 64 scale, and most of them at the 32 by 32 scale, where the layout is decided.
+
+### The Diffusion Transformer: every patch sees every other
+
+Recent models replace the U-Net with a transformer, the same architecture used by language
+models. The latent is cut into small square patches, two positions on a side in Stable Diffusion
+3, so a 128 by 128 latent becomes 4,096 patches. Each patch is flattened into a vector and treated
+as a token. The tokens pass through a stack of transformer blocks, each with attention and a
+feed-forward network, like the blocks in [the second primer]({{ '/articles/primer-2/' | relative_url }}).
+The difference is that there is no causal mask. Nothing is generated left to right, so every
+patch attends to every other patch in every layer. At the end, each token is turned back into its
+patch of the noise estimate.
+
+A transformer has no shrinking stages, because attention gives every layer a view of the whole
+image. The [Diffusion Transformer](https://arxiv.org/abs/2212.09748) paper showed that this design
+keeps improving as the model grows, much as language models do, and it lets image models reuse the
+training and serving infrastructure built for transformers. Large recent image models such as
 [Stable Diffusion 3](https://arxiv.org/abs/2403.03206) and
-[FLUX](https://github.com/black-forest-labs/flux) are built this way. The noise level is fed to
-the model as an extra input at every layer, so the same weights know whether they are looking
-at heavy static or a nearly finished image and can behave accordingly.
+[FLUX](https://github.com/black-forest-labs/flux) are built this way. The price is that attention
+compares every patch with every other in every layer, so its cost grows with the square of the
+number of patches, which comes back in the GPU section below.
+
+### Telling the model how noisy its input is
+
+Both architectures need the noise level, because the right answer depends on it. At heavy noise
+the model should make broad guesses about layout, and at light noise it should only touch up
+detail. The noise level is turned into a vector, much as a token is turned into an embedding, and
+that vector is fed into every block. A U-Net adds it to the values at each stage, and a Diffusion
+Transformer uses it to scale and shift the values inside each block. Either way, one set of weights
+behaves differently depending on how noisy its input is, so a single model handles every step from
+pure static to the finished image.
 
 ## Steering the picture with words
 
