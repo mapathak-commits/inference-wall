@@ -6,9 +6,9 @@ image: /assets/diagrams/primer3-c1-restorer.jpg
 
 *A reference companion for "The Inference Wall". How a diffusion model turns random static into
 a picture, how the same idea extends to video, and why it keeps a GPU busy in a way the language
-models in the rest of the series do not. No benchmarks, no equations, no notation. Draft.*
+models in the rest of the series do not. No benchmarks, no equations, no notation.*
 
-*Manas Pathak · draft, November 2026*
+*Manas Pathak · November 30, 2026*
 
 [The Inference Wall]({{ '/' | relative_url }}) · [All posts]({{ '/articles/' | relative_url }}) · **Primer 3**
 
