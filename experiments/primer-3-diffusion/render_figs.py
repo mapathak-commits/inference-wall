@@ -60,7 +60,7 @@ def strip(paths, labels, title, out, size=384, note=None):
     print("wrote", out)
 
 
-prompt_note = f'SDXL base 1.0, prompt: "{M["prompt"]}"'
+prompt_note = f'Prompt: "{M["prompt"]}"'
 
 # Forward process.
 fwd = M["runs"]["forward"]
@@ -69,7 +69,7 @@ strip([f["path"] for f in fwd],
        ("pure noise" if f["signal_fraction"] == 0 else f'{round((1 - f["signal_fraction"]) * 100)}% noise')
        for f in fwd],
       "Training corrupts a real image by a random amount: the same picture at rising noise levels",
-      "primer3-forward.jpg", note="Noise added in pixel space to an SDXL image, for illustration.")
+      "primer3-forward.jpg", note="Noise added directly to the pixels of a generated image, for illustration.")
 
 # Generation: canvas row and guess row.
 st = M["runs"]["steps"]["steps"]
@@ -132,7 +132,7 @@ def text_fig(name, out, title, rows=8):
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
     ax.set_xlim(0, 13); ax.set_ylim(fig_h, 0)
     ax.text(0.25, 0.42, title, fontsize=12, fontweight="bold", va="center")
-    ax.text(0.25, 0.72, f'LLaDA-8B-Instruct, prompt: "{rec["question"]}"  ·  {n} positions, '
+    ax.text(0.25, 0.72, f'Prompt: "{rec["question"]}"  ·  {n} positions, '
             f'{rec["steps"]} steps, block length {rec["block_length"]}', fontsize=9, color=MUTED, va="center")
     y = 1.15
     cw, ch = 0.69, 0.28
@@ -205,7 +205,7 @@ noise = Image.fromarray(((np.clip(rng.standard_normal((256, 256, 3)) * 0.5, -1, 
 
 # D1: one training example.
 fig, ax = canvas(14, 5.6)
-ax.text(0.5, 0.55, "One training example: corrupt a real image, ask the network what the corruption was",
+ax.text(0.5, 0.55, "One training example: corrupt a real image, ask the model what the corruption was",
         fontsize=13, fontweight="bold")
 thumb(ax, clean_img, 0.6, 1.5, 2.0, "a real image")
 op(ax, 3.3, 2.05, 1.3, 0.9, "ADD", "noise")
@@ -215,7 +215,7 @@ ax.text(3.95, 4.7, "random noise,\nrandom amount", ha="center", va="top", fontsi
 arrow(ax, (3.95, 3.55), (3.95, 2.95))
 thumb(ax, noisy, 5.3, 1.5, 2.0, "the noisy image")
 arrow(ax, (4.6, 2.5), (5.3, 2.5))
-op(ax, 7.95, 1.85, 2.3, 1.3, "DENOISING\nNETWORK")
+op(ax, 7.95, 1.85, 2.3, 1.3, "DENOISING\nMODEL")
 ax.text(9.1, 1.62, "also told the noise level", ha="center", fontsize=9.5, color=SOFT)
 arrow(ax, (7.35, 2.5), (7.95, 2.5))
 thumb(ax, noise, 10.95, 1.7, 1.6, None)
@@ -223,11 +223,11 @@ ax.text(11.75, 1.55, "its guess of the noise", ha="center", fontsize=9.5, color=
 arrow(ax, (10.25, 2.5), (10.95, 2.5))
 op(ax, 11.05, 4.0, 1.4, 0.8, "COMPARE", ec=AMBER)
 arrow(ax, (11.75, 3.35), (11.75, 4.0))
-arrow(ax, (4.5, 4.4), (11.05, 4.4), color=MUTED)
-ax.text(7.8, 4.3, "the noise really added is known, so the guess can be checked exactly",
-        ha="center", va="bottom", fontsize=9.5, color=MUTED)
-arrow(ax, (11.05, 4.75), (9.1, 3.15), color=AMBER, rad=-0.25)
-ax.text(9.0, 5.25, "adjust the weights to shrink the error", ha="center", fontsize=9.5, color=AMBER)
+arrow(ax, (4.5, 4.55), (11.05, 4.55), color=MUTED)
+ax.text(7.75, 4.72, "the noise really added is known, so the guess can be checked exactly",
+        ha="center", va="top", fontsize=9.5, color=MUTED)
+arrow(ax, (11.05, 4.15), (9.6, 3.15), color=AMBER)
+ax.text(11.75, 4.95, "adjust the weights\nto shrink the error", ha="center", va="top", fontsize=9.5, color=AMBER)
 fig.savefig(os.path.join(OUT, "primer3-d1-training.png"), facecolor=PAPER); plt.close(fig)
 print("wrote primer3-d1-training.png")
 
@@ -241,7 +241,7 @@ op(ax, 3.3, 1.45, 1.9, 0.95, "TEXT\nENCODER")
 arrow(ax, (2.8, 1.92), (3.3, 1.92))
 for i in range(5):
     vec(ax, 5.75 + i * 0.32, 1.42, BLUE)
-ax.text(6.4, 2.75, "prompt vectors", ha="center", fontsize=9.5, color=SOFT)
+ax.text(7.45, 1.92, "prompt vectors", ha="left", va="center", fontsize=9.5, color=SOFT)
 arrow(ax, (5.2, 1.92), (5.7, 1.92))
 lat = np.asarray(im(st[0]["noisy"], 64)).copy()
 thumb(ax, Image.fromarray(lat), 0.85, 3.7, 1.3, None)

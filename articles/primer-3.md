@@ -13,39 +13,44 @@ notation. Draft.*
 
 [The Inference Wall]({{ '/' | relative_url }}) · [All posts]({{ '/articles/' | relative_url }}) · **Primer 3**
 
-Every image a diffusion model produces starts out as static, a grid of random values with no
-picture in it at all. The model looks at that static and makes a small guess about what image
-might be hidden underneath, removes a little of the noise in that direction, and looks again.
-After a few dozen rounds the static has become a photograph of a lighthouse, or a watercolor of a
-cat, depending on what the prompt asked for. Nothing in the process paints the picture stroke by
-stroke; the image emerges everywhere at once, blurry and uncertain at first and sharper with each
-round.
+Type a phrase such as "a lighthouse on a cliff at sunset" into an image generator, and a few
+seconds later it hands back a picture that never existed. Many of the models behind these tools,
+including Stable Diffusion and OpenAI's DALL-E 2, are **diffusion models**. The problem they solve
+is generating something new that looks like it belongs among the real examples a model has seen:
+an image that could pass for a real painting, or a paragraph that reads like real writing, without
+copying any one of them.
+
+Diffusion models solve that problem in an unusual way. The language models in
+[the first]({{ '/articles/primer/' | relative_url }}) and
+[second primers]({{ '/articles/primer-2/' | relative_url }}) write an answer one token at a time,
+left to right, and never go back to change a word. A diffusion model instead starts with the whole
+output at once, as random noise, and improves all of it a little in each of many steps, so the
+result comes into focus gradually everywhere at the same time. The idea was developed for images,
+where it now dominates, and it has more recently been adapted to text.
+
+The animation below shows one such run. The model starts from static, a grid of random values with
+no picture in it at all, makes a guess about what image might be hidden underneath, removes a
+little of the noise in that direction, and looks again. After thirty rounds the static has become
+a painting of a lighthouse, because that is what the prompt asked for.
 
 ![An animation of one image being generated: thirty frames of colored static that slowly give way to an oil painting of a white lighthouse on a dark cliff at sunset, with waves crashing below](../assets/figures/primer3-denoising.gif)
 
-*Thirty denoising steps of SDXL, one frame per step, ending in the finished picture.*
+*Thirty denoising steps, one frame per step, ending in the finished picture.*
 
-That is a very different way to generate something from the one a language model uses. A
-language model like the ones in [the first]({{ '/articles/primer/' | relative_url }}) and
-[second primers]({{ '/articles/primer-2/' | relative_url }}) writes one token at a time, left to
-right, and never goes back. A diffusion model works on the whole output in every step and refines
-it gradually. The idea was developed for images, where it now dominates, and it has more recently
-been adapted to text, where a handful of models write a whole paragraph in parallel instead of
-word by word.
+This primer walks through how that works in three stages. The first is the core idea for images:
+how a model learns to remove noise, and how it turns static into a picture one step at a time. The
+second is what makes it practical: how a written prompt steers the picture, why most models work
+on a compressed version of the image, and how the number of steps has come down. The third is how
+the same idea was adapted to text, where a model fills in a blank response many words at a time,
+and what that gains and costs. A last section explains why diffusion uses a GPU very differently
+from a language model writing one token at a time.
 
 A note on scope. This is a picture of how these models work, meant to be solid enough to reason
 with, and it skips the probability theory that makes the method rigorous. Where a sentence says
 "roughly", the real method is more involved, and the papers linked along the way, gathered in a
-list at the end, have the exact version. Every picture of a model at work in this primer was
-generated for it on one GPU, the images with [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0),
-an open image model, and the text with [LLaDA](https://github.com/ML-GSAI/LLaDA), an open text
-diffusion model. By the end, three things that are puzzling from the outside should make sense:
-
-- **Why an image model needs many steps to make one picture**, and why the industry has spent
-  years trying to cut that number down.
-- **Why a text diffusion model can write many words at once**, and what it gives up to do so.
-- **Why diffusion keeps a GPU's arithmetic busy** in a way that a language model writing one token
-  at a time does not.
+list at the end, have the exact version. Every example of a model at work in this primer was
+generated for it on one GPU, the images with [Stable Diffusion](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)
+and the text with [LLaDA](https://github.com/ML-GSAI/LLaDA), an open text diffusion model.
 
 ## The core idea: ruining an image is easy, so learn to undo it
 
@@ -57,7 +62,7 @@ takes no skill and no model; it is just repeatedly adding randomness.
 ![Six copies of the lighthouse painting side by side, from clean on the left through 10, 30, 55, and 80 percent noise to pure gray static on the right; the lighthouse and cliff stay recognizable until most of the way along](../assets/figures/primer3-forward.jpg)
 
 The insight behind diffusion is that each of those small steps is easy to undo, if you know what
-images tend to look like. Shown a slightly grainy photograph of a face, a well-trained network can
+images tend to look like. Shown a slightly grainy photograph of a face, a well-trained model can
 make a good guess at which specks are grain and which are freckles. It cannot reverse the whole
 destruction in one move, because pure static carries no information about which picture it came
 from. But it can reverse one small step, and a long chain of small reversals, starting from pure
@@ -66,30 +71,27 @@ static, ends at a clean image that never existed before.
 The name comes from physics. A drop of ink in water spreads out until it is evenly mixed, a
 process called diffusion, and the noising process resembles that gradual spreading of structure
 into uniform randomness. The generative model learns to run the spreading backward. The modern
-form of the method was laid out in
-[Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239) by Ho, Jain, and
-Abbeel in 2020, building on
-[earlier work by Sohl-Dickstein and colleagues](https://arxiv.org/abs/1503.03585), and a
-closely related view of the same idea, based on
-[score matching](https://arxiv.org/abs/2011.13456), was developed by Song and colleagues around
-the same time. Within a year,
+form of the method was laid out in [a 2020 paper by Ho, et al.](https://arxiv.org/abs/2006.11239),
+building on [earlier work by Sohl-Dickstein, et al.](https://arxiv.org/abs/1503.03585), and a
+closely related view of the same idea, based on [score matching](https://arxiv.org/abs/2011.13456),
+was developed around the same time. Within a year,
 [diffusion models were producing better images than the previous best methods](https://arxiv.org/abs/2105.05233),
 and they have led image generation since.
 
-## Training: teaching a network to remove noise
+## Training: teaching a model to remove noise
 
 Training a diffusion model needs a large collection of images and nothing else for the basic
 version. Each training example is made the same way. Take a real image, pick a noise level at
 random, anywhere from barely grainy to almost pure static, and add that much noise. Then show the
-noisy image to the network, tell it which noise level was used, and ask it to predict the noise
+noisy image to the model, tell it which noise level was used, and ask it to predict the noise
 that was added. Because the training code added that noise itself, it knows the right answer
-exactly and can measure how far off the network's guess was. Many methods ask the network to
+exactly and can measure how far off the model's guess was. Many methods ask the model to
 predict the clean image instead, or a blend of the two, but these are different ways of asking
 the same question: what part of this image is noise?
 
-![One training example as a pipeline: a real image and a patch of random noise go into an ADD box, producing a noisy image; the noisy image goes into a DENOISING NETWORK box, which is also told the noise level, and out comes its guess of the noise; a COMPARE box checks that guess against the noise really added, and an amber arrow back to the network says adjust the weights to shrink the error](../assets/figures/primer3-d1-training.png)
+![One training example as a pipeline: a real image and a patch of random noise go into an ADD box, producing a noisy image; the noisy image goes into a DENOISING MODEL box, which is also told the noise level, and out comes its guess of the noise; a COMPARE box checks that guess against the noise really added, and an amber arrow back to the model says adjust the weights to shrink the error](../assets/figures/primer3-d1-training.png)
 
-Repeated over hundreds of millions of images and every noise level, this teaches the network what
+Repeated over hundreds of millions of images and every noise level, this teaches the model what
 real images look like at every stage of corruption. At low noise levels it learns fine detail,
 such as the texture of skin, the edges of letters, and the way light falls on metal. At high noise
 levels, where almost everything is hidden, it learns the large structures, such as where a horizon
@@ -98,7 +100,7 @@ usually sits, how a face is laid out, and that the sky is usually at the top.
 Two things about this training method explain much of diffusion's success. First, every example is
 a simple prediction with a known right answer, so training is stable and predictable, without the
 delicate balancing between two competing networks that the earlier image generators called
-[GANs](https://arxiv.org/abs/1406.2661) needed. Second, the network never has to produce a whole
+[GANs](https://arxiv.org/abs/1406.2661) needed. Second, the model never has to produce a whole
 image from nothing in one go. It only ever learns to make an image slightly cleaner, which is a
 much easier job.
 
@@ -107,12 +109,12 @@ much easier job.
 <!-- C1 cartoon (the restorer's row of easels) goes here once generated: /assets/diagrams/primer3-c1-restorer.jpg -->
 
 Generation runs the process in reverse. Start with a grid of pure random noise the size of the
-image you want. Ask the network, told that the noise level is at its maximum, what noise it
+image you want. Ask the model, told that the noise level is at its maximum, what noise it
 thinks is in the grid. Remove part of that estimated noise, which leaves a grid that is slightly
-less noisy. Tell the network the new, lower noise level and ask again. Each round is one **step**,
-and each step runs the entire network once over the entire image.
+less noisy. Tell the model the new, lower noise level and ask again. Each round is one **step**,
+and each step runs the entire model once over the entire image.
 
-The first steps are where the composition gets decided. With so much noise, the network's best
+The first steps are where the composition gets decided. With so much noise, the model's best
 guess about the clean image is a blurry average of everything that could plausibly be there, and
 removing a small amount of noise in that direction nudges the static toward a rough layout of
 light and dark regions. Once a layout begins to appear, the next guesses become more specific, and
@@ -128,7 +130,7 @@ sunset will be. By the sixth of thirty steps a lighthouse stands on a cliff, and
 twelfth step on the guess barely changes except in its detail, even though the canvas still looks
 like static until about step 20. The picture is decided early and only revealed late.
 
-The process takes many small steps because the network's guess is unreliable when the noise is
+The process takes many small steps because the model's guess is unreliable when the noise is
 heavy. If the model jumped straight from static to its first guess of the clean image, it would
 get that blurry average of all possible pictures, the dark blob in the first column. Taking a
 small step and then guessing again lets it make one decision at a time, each based on a picture
@@ -141,47 +143,47 @@ and you get the same image again. That starting grid is generated from a number 
 
 ![Four lighthouse paintings from the same prompt with seeds 7, 11, 23, and 42: each has a lighthouse on a rocky cliff at sunset with crashing waves, but the lighthouse sits on the left in one, the right in two others, and the center in another, with different rock shapes, skies, and wave patterns](../assets/figures/primer3-seeds.jpg)
 
-## The network inside
+## Inside the denoising model
 
-The network that does the denoising takes in a noisy image and a noise level and puts out an
-image-sized prediction of the noise. For the first several years most diffusion models used a
+The model that does the denoising takes in a noisy image and a noise level and puts out an
+image-sized prediction of the noise. For the first several years most diffusion models were built on a
 design called a [U-Net](https://arxiv.org/abs/1505.04597), originally built for medical image
-segmentation. It shrinks the image down in several stages, so that the middle of the network sees
+segmentation. It shrinks the image down in several stages, so that the middle of the model sees
 a small, coarse summary of the whole picture and can reason about its overall layout, and then
 expands it back up to full size. Shortcut connections carry fine detail from the shrinking side
 directly to the matching stage of the expanding side, so the small-scale texture is not lost on
-the way through the coarse middle. [SDXL](https://arxiv.org/abs/2307.01952), which made the
-pictures here, is a large U-Net.
+the way through the coarse middle. The original Stable Diffusion models, including
+[the version](https://arxiv.org/abs/2307.01952) that made the pictures here, are built this way.
 
 More recent models replace the U-Net with a transformer, the same kind of network that powers
 language models. The image is cut into small square patches, each patch is treated like a token,
 and the transformer's attention lets every patch look at every other patch, much as each word in
 a sentence attends to the others in a language model. The
-[Diffusion Transformer](https://arxiv.org/abs/2212.09748) paper by Peebles and Xie showed that
-this scales well as the model grows, and large recent image models such as
+[Diffusion Transformer](https://arxiv.org/abs/2212.09748) showed that this design scales well as
+the model grows, and large recent image models such as
 [Stable Diffusion 3](https://arxiv.org/abs/2403.03206) and
 [FLUX](https://github.com/black-forest-labs/flux) are built this way. The noise level is fed to
-the network as an extra input at every layer, so the same weights know whether they are looking
+the model as an extra input at every layer, so the same weights know whether they are looking
 at heavy static or a nearly finished image and can behave accordingly.
 
 ## Steering the picture with words
 
 A model trained only on images would generate plausible images of anything. To make it draw what a
 prompt asks for, it is trained on images paired with captions, and the caption is given to the
-network alongside the noisy image at every step. Early systems that made this work at scale
+model alongside the noisy image at every step. Early systems that made this work at scale
 include OpenAI's [GLIDE](https://arxiv.org/abs/2112.10741) and
 [DALL-E 2](https://arxiv.org/abs/2204.06125) and Google's
 [Imagen](https://arxiv.org/abs/2205.11487).
 
-The caption first goes through a **text encoder**, a separate language network that turns the
+The caption first goes through a **text encoder**, a separate language model that turns the
 words into a sequence of vectors that capture their meaning. Early text-to-image models used the
 text half of [CLIP](https://arxiv.org/abs/2103.00020), a model trained to match images with their
-descriptions; SDXL uses two CLIP text encoders side by side; and later models add or substitute
+descriptions; the version of Stable Diffusion used here combines two CLIP text encoders; and later models add or substitute
 larger language encoders such as [T5](https://arxiv.org/abs/1910.10683), which handle long and
 detailed prompts better. The text encoder runs once per image, since the prompt does not change
 between steps.
 
-Inside the denoising network, the image connects to the prompt through attention. In a U-Net
+Inside the denoising model, the image connects to the prompt through attention. In a U-Net
 this is **cross-attention**: each region of the image asks which words of the prompt are relevant
 to it, and pulls in their meaning, so the patch where a face is forming can draw on "smiling" and
 "elderly" while the patch at the top draws on "sunset". In the newer transformer designs, the
@@ -193,11 +195,11 @@ where the layout is decided.
 
 Conditioning on the caption alone tends to produce images that only loosely follow the prompt. The
 technique that fixed this, and that nearly every text-to-image model now uses, is
-[classifier-free guidance](https://arxiv.org/abs/2207.12598), introduced by Ho and Salimans.
+[classifier-free guidance](https://arxiv.org/abs/2207.12598).
 
 During training, the caption is occasionally dropped and replaced with an empty prompt, so the same
-network learns both to denoise toward a particular description and to denoise toward any plausible
-image at all. At generation time, each step runs the network twice, once with the prompt and once
+model learns both to denoise toward a particular description and to denoise toward any plausible
+image at all. At generation time, each step runs the model twice, once with the prompt and once
 with the empty prompt. The difference between the two predictions points in the direction that
 the prompt specifically adds, and the model moves further along that direction than the prompted
 prediction alone would. The **guidance scale** setting in image tools controls how much further.
@@ -209,22 +211,21 @@ more striking. Too much makes images oversaturated, overly contrasted, and less 
 model is pushed past what real images look like. In the figure, guidance 1, which applies the
 prompt without any extra push, leaves the lighthouse a faint ghost in the haze; guidance 3 and 7
 paint it clearly; and at 15 the colors turn harsh and a red-roofed building the prompt never asked
-for appears beside it. Guidance also means each step does twice the work, since the network runs
+for appears beside it. Guidance also means each step does twice the work, since the model runs
 twice, which is one reason later methods try to build the effect into the model directly.
 
 ## Working in a compressed space: latent diffusion
 
-Running a large network over every pixel of a high-resolution image, dozens of times, is expensive,
+Running a large model over every pixel of a high-resolution image, dozens of times, is expensive,
 and most of that work goes into detail the eye barely registers. The design that made diffusion
 practical on ordinary hardware is
-[latent diffusion](https://arxiv.org/abs/2112.10752), by Rombach and colleagues, which became the
-basis of Stable Diffusion.
+[latent diffusion](https://arxiv.org/abs/2112.10752), which became the basis of Stable Diffusion.
 
-A separate network called an **autoencoder** is trained first. Its encoder half compresses an image
+A separate, smaller model called an **autoencoder** is trained first. Its encoder half compresses an image
 into a much smaller grid of numbers, called the **latent**, that keeps the image's content and
 structure while discarding redundant pixel-level detail, and its decoder half turns a latent back
-into a full image. For SDXL, a 1024-pixel square image becomes a latent one eighth as wide and one
-eighth as tall. The diffusion model then does all its work in this compact latent space: the
+into a full image. In Stable Diffusion, a 1024-pixel square image becomes a latent one eighth as
+wide and one eighth as tall. The diffusion model then does all its work in this compact latent space: the
 static it starts from is latent-sized, every denoising step runs on the latent, and only at the
 very end does the decoder expand the final latent into pixels. The images look just as detailed,
 because the decoder restores the fine texture, while each denoising step handles far fewer numbers.
@@ -235,24 +236,24 @@ Most widely used image models today, including the transformer-based ones, are l
 models in this sense. The canvas row in the generation figure above is exactly this latent, run
 through the decoder at each step so that it can be seen. Video models such as OpenAI's
 [Sora](https://openai.com/index/video-generation-models-as-world-simulators/) extend the same recipe
-by adding time as another dimension of the latent, so the network denoises a short stack of frames
+by adding time as another dimension of the latent, so the model denoises a short stack of frames
 at once and keeps them consistent with one another.
 
 ## Fewer steps
 
-Because every step runs the whole network, the number of steps sets the cost of an image, and much
+Because every step runs the whole model, the number of steps sets the cost of an image, and much
 of the work on diffusion since 2020 has gone into needing fewer of them.
 
 One line of work improves the procedure for stepping. The original method took small, partly random
 steps and needed hundreds or even a thousand of them. Methods such as
-[DDIM](https://arxiv.org/abs/2010.02502) showed that the same trained network could take larger,
+[DDIM](https://arxiv.org/abs/2010.02502) showed that the same trained model could take larger,
 more deliberate steps and reach a good image in far fewer. The family of step procedures is called
 **samplers**, and image tools usually let you choose among them. Even with a good sampler, too few
 steps leaves the job unfinished, as the same prompt and seed run for different step counts show.
 
 ![The lighthouse painting from the same seed with 2, 5, 10, and 30 steps: at 2 steps the image is a mosaic of meaningless texture; at 5 a soft, fog-bound cliff with a small dark lighthouse; at 10 a clear painting close to the final one; at 30 the finished painting with full detail](../assets/figures/primer3-steps.jpg)
 
-A second line changes what the network learns. [Flow matching](https://arxiv.org/abs/2210.02747)
+A second line changes what the model learns. [Flow matching](https://arxiv.org/abs/2210.02747)
 and the closely related [rectified flow](https://arxiv.org/abs/2209.03003) train the model to move
 from noise to image along paths that are as straight as possible, which can be followed in fewer,
 larger steps than the winding paths of the original method. Many recent image models, including
@@ -260,7 +261,7 @@ Stable Diffusion 3 and FLUX, are trained this way.
 
 A third line trains a fast student from a slow teacher. [Consistency
 models](https://arxiv.org/abs/2303.01469) and adversarial distillation, the method behind
-[SDXL Turbo](https://arxiv.org/abs/2311.17042), teach a network to jump from any noise level
+[SDXL Turbo](https://arxiv.org/abs/2311.17042), teach a model to jump from any noise level
 directly to the final image, so that it can generate in a handful of steps or even one. These fast
 models usually trade some variety or fine detail for the speed, and they are what make real-time,
 type-and-watch image generation possible.
@@ -282,9 +283,9 @@ In **masked diffusion**, the noise is hiding. A clean sentence is corrupted by r
 tokens with a special blank token, called the mask. A lightly corrupted sentence has a few blanks; a
 heavily corrupted one has mostly blanks; and the fully corrupted state, the equivalent of pure
 static, is a sequence that is entirely blank. Training works exactly as for images: take a real
-passage, blank out a randomly chosen fraction of its tokens, and ask the network to predict what
+passage, blank out a randomly chosen fraction of its tokens, and ask the model to predict what
 belongs in each blank. The discrete-diffusion framework was set out in
-[D3PM](https://arxiv.org/abs/2107.03006) by Austin and colleagues, and later work such as
+[D3PM](https://arxiv.org/abs/2107.03006), and later work such as
 [SEDD](https://arxiv.org/abs/2310.16834), [MDLM](https://arxiv.org/abs/2406.07524), and
 [MD4](https://arxiv.org/abs/2406.04329) showed that the simple masking version works best and
 brought its quality close to that of autoregressive models of the same size.
@@ -300,7 +301,7 @@ passage from nothing.
 <!-- C2 cartoon (the typesetters who fill many slots at once) goes here once generated: /assets/diagrams/primer3-c2-typesetters.jpg -->
 
 Generation starts from a sequence of blanks of some chosen length, along with the prompt. At each
-step the network looks at the whole sequence and predicts a token for every blank position at once.
+step the model looks at the whole sequence and predicts a token for every blank position at once.
 The model then keeps some of those predictions, usually the ones it is most confident about, writes
 them into their positions, and leaves the rest blank for the next step. With each step, more of the
 response is filled in, until no blanks remain.
@@ -313,7 +314,7 @@ placed the end-of-response markers in the last two positions. Next it wrote the 
 lighthouse stands tall against", along with the final period, then the closing phrase "across the
 sea" before most of the middle existed. The middle of each sentence came last, filled in once the
 words on both sides were in place. Filling two positions per step, the model wrote the
-48-position answer in 24 runs of the network.
+48-position answer in 24 runs of the model.
 
 The run also shows the main weakness of filling several positions at once. The finished first
 sentence ends "reflecting the warm hues of the setting.", with the word "sun" missing. In step 11
@@ -333,8 +334,7 @@ instead of fixing the length in advance.
 ![The same request filled in three blocks of 16 positions over 24 steps: the first block fills completely, with "The lighthouse stands tall against the setting sky, its white tower reflecting the vibrant", before the second block begins; then the second, "of the fading. As the sun dips below the horizon, the lighthouse's"; and finally the third, ending "guiding ships safely through the dark waters."](../assets/figures/primer3-text-blocks.png)
 
 The approach has moved from research to working models.
-[LLaDA](https://arxiv.org/abs/2502.09992), an open model from researchers at Renmin University and
-Ant Group, showed that a masked diffusion model trained at the scale of a mainstream language model
+[LLaDA](https://arxiv.org/abs/2502.09992), an open model from Renmin University and Ant Group, showed that a masked diffusion model trained at the scale of a mainstream language model
 could hold its own against autoregressive models of similar size on many tasks; it wrote the
 examples here. Inception Labs' [Mercury](https://arxiv.org/abs/2506.17298) models are commercial
 diffusion language models aimed at fast code generation, and Google DeepMind has shown an
@@ -410,13 +410,13 @@ capacity and step counts rather than around memory bandwidth and the KV cache.
 ## What you can now see
 
 1. **A diffusion model learns to undo a little damage, and generation repeats that many times.**
-   Training corrupts real examples by a random amount and asks the network to predict the
+   Training corrupts real examples by a random amount and asks the model to predict the
    corruption, and generation starts from pure noise and removes it a step at a time.
 2. **Images form coarse to fine.** Early steps decide the composition, late steps add the detail,
    and the starting noise, set by the seed, decides which of the many possible images appears.
 3. **The prompt steers every step.** A text encoder turns the prompt into vectors, attention lets
    each part of the image draw on the relevant words, and guidance pushes the result further toward
-   the prompt at the cost of running the network twice per step.
+   the prompt at the cost of running the model twice per step.
 4. **Most image models work in a compressed latent space and need far fewer steps than they once
    did**, thanks to better samplers, straighter paths, and distilled fast models.
 5. **For text, noise becomes masking.** A text diffusion model starts from a blank response and
@@ -476,14 +476,14 @@ capacity and step counts rather than around memory bandwidth and the KV cache.
 | Term | Meaning |
 |---|---|
 | **Diffusion model** | a generator that learns to reverse a gradual corruption process, producing an output by starting from pure noise and cleaning it up over many steps. |
-| **Noise level** | how much corruption has been applied, from barely any to pure noise; the network is always told the current level. |
-| **Denoising step** | one run of the whole network over the whole output, which estimates the noise and removes part of it. |
+| **Noise level** | how much corruption has been applied, from barely any to pure noise; the model is always told the current level. |
+| **Denoising step** | one run of the whole model over the whole output, which estimates the noise and removes part of it. |
 | **Seed** | the number that generates the starting noise; the same seed and settings reproduce the same image. |
-| **U-Net** | the network design used by most early diffusion models, which shrinks the image to reason about its layout and expands it back, with shortcuts that preserve fine detail. |
-| **Diffusion Transformer** | a denoising network that cuts the image into patches and treats them like tokens in a transformer. |
-| **Text encoder** | a language network, such as CLIP's text half or T5, that turns the prompt into vectors the denoiser can attend to. |
+| **U-Net** | the design used by most early diffusion models, which shrinks the image to reason about its layout and expands it back, with shortcuts that preserve fine detail. |
+| **Diffusion Transformer** | a denoising model that cuts the image into patches and treats them like tokens in a transformer. |
+| **Text encoder** | a language model, such as CLIP's text half or T5, that turns the prompt into vectors the denoiser can attend to. |
 | **Cross-attention** | the attention step in which each part of the image looks up the relevant words of the prompt. |
-| **Classifier-free guidance** | running the network with and without the prompt and moving further in the direction the prompt adds; the guidance scale sets how far. |
+| **Classifier-free guidance** | running the model with and without the prompt and moving further in the direction the prompt adds; the guidance scale sets how far. |
 | **Latent diffusion** | doing the denoising in a compressed latent space produced by an autoencoder, and decoding to pixels only at the end. |
 | **Sampler** | the procedure for stepping from noise to image; better samplers reach a good image in fewer steps. |
 | **Flow matching** | a training method that teaches straight paths from noise to image, so they can be followed in fewer steps. |
