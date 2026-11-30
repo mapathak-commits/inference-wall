@@ -274,6 +274,8 @@ process, and attention across the whole clip grows faster still.
 
 ## Why diffusion keeps a GPU busy
 
+<!-- C2 cartoon (one ledger per note, or one ledger for a whole wall) goes here once generated: /assets/diagrams/primer3-c2-workshop.jpg -->
+
 Every model in this series does two kinds of work on the GPU: it reads its weights from memory, and
 it does arithmetic with them. A modern data-center GPU performs a few hundred operations in the time
 it takes to read one byte from its memory, and that ratio is the GPU's balance point. Whether a step is limited by memory or by
