@@ -447,11 +447,6 @@ welcome: email me at <mapathak@gmail.com> or find me on
 
 ---
 
-**Read next:** for the token-by-token language models this primer contrasts with,
-see [the second primer: what actually happens inside an LLM]({{ '/articles/primer-2/' | relative_url }}) · [All posts]({{ '/articles/' | relative_url }})
-
----
-
 *Disclaimer: This blog is written and published in my personal capacity. The opinions, findings,
 and conclusions expressed herein are solely my own and do not necessarily represent the views,
 policies, or endorsements of my current or past employers.*
